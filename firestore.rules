@@ -34,6 +34,18 @@ service cloud.firestore {
       allow delete: if isMember(resource)
         && resource.data.hostUid == request.auth.uid;
 
+      // إشارة المكالمة الصوتية (WebRTC): عضو يبعت لعضو تاني
+      // في نفس الغرفة، والمستلم بس يقرأ ويمسح إشاراته.
+      match /signals/{signalId} {
+        allow read, delete: if signedIn()
+          && resource.data.to == request.auth.uid;
+        allow create: if signedIn()
+          && request.resource.data.from == request.auth.uid
+          && isMember(
+            get(/databases/$(database)/documents/rooms/$(code)));
+        allow update: if false;
+      }
+
       match /messages/{messageId} {
         allow read: if isMember(
           get(/databases/$(database)/documents/rooms/$(code)));

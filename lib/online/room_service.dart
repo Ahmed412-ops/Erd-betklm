@@ -229,6 +229,70 @@ class RoomService {
     ),
   );
 
+  /// ادعاء وقعة صوتية من القرد الكامل + شهادة الشهود.
+  Future<void> startVoiceTrapClaim(String code, String replierUid) => mutate(
+    code,
+    (room) => logic.startVoiceTrapClaim(
+      room,
+      monkeyUid: uid,
+      replierUid: replierUid,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      bank: _bank,
+    ),
+  );
+
+  Future<void> voteVoiceTrap(String code, bool yes) => mutate(
+    code,
+    (room) => logic.voteVoiceTrap(
+      room,
+      witnessUid: uid,
+      yes: yes,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+      bank: _bank,
+    ),
+  );
+
+  Future<void> expireVoiceTrapClaim(String code) => mutate(
+    code,
+    (room) => logic.expireVoiceTrapClaim(
+      room,
+      nowMs: DateTime.now().millisecondsSinceEpoch,
+    ),
+  );
+
+  // ---------- إشارة الصوت (WebRTC signaling) ----------
+  // كل إشارة مستند في rooms/{code}/signals موجه للاعب واحد،
+  // والمستلم بيمسحه بعد ما يعالجه.
+
+  Future<void> sendSignal(
+    String code, {
+    required String toUid,
+    required String type,
+    required Map<String, dynamic> payload,
+  }) async {
+    await _rooms.doc(code).collection('signals').add({
+      'from': uid,
+      'to': toUid,
+      'type': type,
+      'payload': payload,
+      'createdMs': DateTime.now().millisecondsSinceEpoch,
+    });
+  }
+
+  Stream<List<({String id, Map<String, dynamic> data})>> watchSignals(
+    String code,
+  ) => _rooms
+      .doc(code)
+      .collection('signals')
+      .where('to', isEqualTo: uid)
+      .snapshots()
+      .map(
+        (snap) => [for (final doc in snap.docs) (id: doc.id, data: doc.data())],
+      );
+
+  Future<void> deleteSignal(String code, String signalId) =>
+      _rooms.doc(code).collection('signals').doc(signalId).delete();
+
   /// إرسال رسالة شات؛ لو رد على قرد كامل من لاعب نشط، الوقعة
   /// بتتطبق على الغرفة في نفس الـ transaction.
   Future<void> sendChat(

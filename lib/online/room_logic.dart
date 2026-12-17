@@ -78,6 +78,64 @@ class RoomPlayer {
   );
 }
 
+/// ادعاء وقعة صوتية شغال: القرد الكامل بيقول إن لاعب نشط رد
+/// عليه بالمايك، وكل البشر الموجودين ما عدا اللي وقع والقرد
+/// لازم يشهدوا بالإجماع عشان الوقعة تتحسب (قرار أحمد 2026-12-17).
+class TrapClaim {
+  const TrapClaim({
+    required this.monkeyUid,
+    required this.replierUid,
+    required this.witnessUids,
+    this.votes = const {},
+    required this.createdMs,
+    required this.expiresMs,
+    required this.remainingMs,
+  });
+
+  final String monkeyUid;
+  final String replierUid;
+  final List<String> witnessUids;
+
+  /// uid الشاهد -> شهد بنعم ولا لا.
+  final Map<String, bool> votes;
+  final int createdMs;
+  final int expiresMs;
+
+  /// وقت الدور المتبقي لحظة الادعاء؛ المؤقت واقف أثناء الشهادة
+  /// وبيكمل من هنا لو الادعاء فشل.
+  final int remainingMs;
+
+  TrapClaim copyWith({Map<String, bool>? votes}) => TrapClaim(
+    monkeyUid: monkeyUid,
+    replierUid: replierUid,
+    witnessUids: witnessUids,
+    votes: votes ?? this.votes,
+    createdMs: createdMs,
+    expiresMs: expiresMs,
+    remainingMs: remainingMs,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'monkeyUid': monkeyUid,
+    'replierUid': replierUid,
+    'witnessUids': witnessUids,
+    'votes': votes,
+    'createdMs': createdMs,
+    'expiresMs': expiresMs,
+    'remainingMs': remainingMs,
+  };
+
+  factory TrapClaim.fromJson(Map<String, dynamic> json) => TrapClaim(
+    monkeyUid: json['monkeyUid'] as String,
+    replierUid: json['replierUid'] as String,
+    witnessUids: (json['witnessUids'] as List).cast<String>(),
+    votes: ((json['votes'] as Map?) ?? {}).cast<String, bool>(),
+    createdMs: (json['createdMs'] as num).toInt(),
+    expiresMs: (json['expiresMs'] as num).toInt(),
+    remainingMs: (json['remainingMs'] as num).toInt(),
+  );
+}
+
 class RoomData {
   const RoomData({
     required this.code,
@@ -89,6 +147,9 @@ class RoomData {
     this.deadlineMs = 0,
     this.turnSeconds = 10,
     this.createdMs = 0,
+    this.trapClaim,
+    this.trapCooldownUntilMs = 0,
+    this.trapCooldownMonkeyUid,
   });
 
   final String code;
@@ -107,6 +168,13 @@ class RoomData {
   final int deadlineMs;
   final int turnSeconds;
   final int createdMs;
+
+  /// ادعاء وقعة صوتية مستني شهادة الشهود، لو موجود.
+  final TrapClaim? trapClaim;
+
+  /// تهدئة بعد ادعاء فاشل عشان القرد ما يزعجش الشلة بادعاءات متكررة.
+  final int trapCooldownUntilMs;
+  final String? trapCooldownMonkeyUid;
 
   List<String> get memberUids => [
     for (final p in players)
@@ -130,6 +198,10 @@ class RoomData {
     int? version,
     int? deadlineMs,
     int? turnSeconds,
+    TrapClaim? trapClaim,
+    bool clearTrapClaim = false,
+    int? trapCooldownUntilMs,
+    String? trapCooldownMonkeyUid,
   }) => RoomData(
     code: code,
     hostUid: hostUid ?? this.hostUid,
@@ -140,6 +212,9 @@ class RoomData {
     deadlineMs: deadlineMs ?? this.deadlineMs,
     turnSeconds: turnSeconds ?? this.turnSeconds,
     createdMs: createdMs,
+    trapClaim: clearTrapClaim ? null : (trapClaim ?? this.trapClaim),
+    trapCooldownUntilMs: trapCooldownUntilMs ?? this.trapCooldownUntilMs,
+    trapCooldownMonkeyUid: trapCooldownMonkeyUid ?? this.trapCooldownMonkeyUid,
   );
 
   Map<String, dynamic> toJson() => {
@@ -153,6 +228,9 @@ class RoomData {
     'deadlineMs': deadlineMs,
     'turnSeconds': turnSeconds,
     'createdMs': createdMs,
+    'trapClaim': trapClaim?.toJson(),
+    'trapCooldownUntilMs': trapCooldownUntilMs,
+    'trapCooldownMonkeyUid': trapCooldownMonkeyUid,
   };
 
   factory RoomData.fromJson(Map<String, dynamic> json) => RoomData(
@@ -168,6 +246,13 @@ class RoomData {
     deadlineMs: (json['deadlineMs'] as num?)?.toInt() ?? 0,
     turnSeconds: (json['turnSeconds'] as num?)?.toInt() ?? 10,
     createdMs: (json['createdMs'] as num?)?.toInt() ?? 0,
+    trapClaim: json['trapClaim'] == null
+        ? null
+        : TrapClaim.fromJson(
+            (json['trapClaim'] as Map).cast<String, dynamic>(),
+          ),
+    trapCooldownUntilMs: (json['trapCooldownUntilMs'] as num?)?.toInt() ?? 0,
+    trapCooldownMonkeyUid: json['trapCooldownMonkeyUid'] as String?,
   );
 
   /// محرك مسترجع من اللقطة على إعدادات لاعبين الغرفة.
@@ -434,6 +519,9 @@ RoomData applyMove(
   if (room.status != RoomStatus.playing) {
     throw RoomException('الجيم مش شغال');
   }
+  if (room.trapClaim != null) {
+    throw RoomException('استنى شهادة الشهود على الوقعة الأول');
+  }
   if (expectedVersion != room.version) {
     throw RoomException('الحالة اتغيرت، حدّث وحاول تاني');
   }
@@ -526,6 +614,143 @@ bool isTrapReply(
       engine.phase == GamePhase.playing &&
       engine.players[monkeyIndex].isFullMonkey &&
       engine.players[senderIndex].isActive;
+}
+
+/// مهلة شهادة الشهود على ادعاء الوقعة الصوتية.
+const trapClaimSeconds = 15;
+
+/// تهدئة القرد بعد ادعاء فاشل قبل ما يدّعي تاني.
+const trapCooldownMs = 30000;
+
+/// بدء ادعاء وقعة صوتية: القرد الكامل بيختار اللي رد عليه بالمايك،
+/// وكل البشر الموجودين ما عداه واللي وقع بيبقوا شهود. مؤقت الدور
+/// بيقف طول الشهادة. بيشتغل حتى لو فاضل اتنين نشطين (قرار أحمد)،
+/// بس لازم شاهد بشري واحد على الأقل وإلا الادعاء ما يتبعتش.
+RoomData startVoiceTrapClaim(
+  RoomData room, {
+  required String monkeyUid,
+  required String replierUid,
+  required int nowMs,
+  required CountryBank bank,
+}) {
+  if (room.status != RoomStatus.playing) {
+    throw RoomException('الجيم مش شغال');
+  }
+  if (room.trapClaim != null) {
+    throw RoomException('في ادعاء وقعة شغال، استنى الشهود يحسموه');
+  }
+  if (room.trapCooldownMonkeyUid == monkeyUid &&
+      nowMs < room.trapCooldownUntilMs) {
+    throw RoomException('استنى شوية قبل ما تدّعي وقعة تانية');
+  }
+  final monkeyIndex = room.indexOfUid(monkeyUid);
+  final replierIndex = room.indexOfUid(replierUid);
+  if (monkeyIndex < 0 || replierIndex < 0) {
+    throw RoomException('لاعب مش موجود');
+  }
+  if (room.players[monkeyIndex].isBot ||
+      room.players[replierIndex].isBot ||
+      room.players[monkeyIndex].left ||
+      room.players[replierIndex].left) {
+    throw RoomException('الوقعة الصوتية بين البشر الموجودين بس');
+  }
+  final engine = room.engine(bank);
+  if (engine.phase != GamePhase.playing) {
+    throw RoomException('استنى لما التحدي يخلص');
+  }
+  if (!engine.players[monkeyIndex].isFullMonkey) {
+    throw RoomException('القرد الكامل بس يقدر يدّعي وقعة');
+  }
+  if (!engine.players[replierIndex].isActive) {
+    throw RoomException('اللي رد لازم يكون لاعب نشط');
+  }
+  final witnesses = [
+    for (final p in room.players)
+      if (!p.isBot && !p.left && p.uid != monkeyUid && p.uid != replierUid)
+        p.uid,
+  ];
+  if (witnesses.isEmpty) {
+    throw RoomException(
+      'مفيش شهود بشر في الغرفة، الوقعة الصوتية محتاجة شهادة الكل',
+    );
+  }
+  final remaining = (room.deadlineMs - nowMs).clamp(0, 1 << 31);
+  return room.copyWith(
+    trapClaim: TrapClaim(
+      monkeyUid: monkeyUid,
+      replierUid: replierUid,
+      witnessUids: witnesses,
+      createdMs: nowMs,
+      expiresMs: nowMs + trapClaimSeconds * 1000,
+      remainingMs: remaining,
+    ),
+    version: room.version + 1,
+  );
+}
+
+RoomData _failTrapClaim(RoomData room, {required int nowMs}) {
+  final claim = room.trapClaim!;
+  return room.copyWith(
+    clearTrapClaim: true,
+    trapCooldownUntilMs: nowMs + trapCooldownMs,
+    trapCooldownMonkeyUid: claim.monkeyUid,
+    // مؤقت الدور بيكمل من حيث وقف.
+    deadlineMs: nowMs + claim.remainingMs,
+    version: room.version + 1,
+  );
+}
+
+/// شهادة شاهد واحد. الوقعة تتحسب بإجماع كل الشهود بس؛ رفض واحد
+/// يفشل الادعاء فورًا والجيم يكمل من حيث وقف.
+RoomData voteVoiceTrap(
+  RoomData room, {
+  required String witnessUid,
+  required bool yes,
+  required int nowMs,
+  required CountryBank bank,
+}) {
+  final claim = room.trapClaim;
+  if (claim == null) throw RoomException('مفيش ادعاء وقعة شغال');
+  if (!claim.witnessUids.contains(witnessUid)) {
+    throw RoomException('انت مش من شهود الوقعة دي');
+  }
+  if (claim.votes.containsKey(witnessUid)) {
+    throw RoomException('شهدت خلاص');
+  }
+  if (nowMs > claim.expiresMs) {
+    return _failTrapClaim(room, nowMs: nowMs);
+  }
+  if (!yes) return _failTrapClaim(room, nowMs: nowMs);
+  final votes = {...claim.votes, witnessUid: true};
+  if (votes.length < claim.witnessUids.length) {
+    return room.copyWith(
+      trapClaim: claim.copyWith(votes: votes),
+      version: room.version + 1,
+    );
+  }
+  // إجماع: نفس نتيجة الرجوع الحالية بنفس المحرك.
+  final engine = room.engine(bank);
+  engine.monkeyTrap(
+    monkeyId: room.indexOfUid(claim.monkeyUid),
+    replierId: room.indexOfUid(claim.replierUid),
+    witnessedVoice: true,
+  );
+  final finished = engine.isFinished;
+  return room.copyWith(
+    status: finished ? RoomStatus.finished : RoomStatus.playing,
+    engineJson: engine.toJson(),
+    clearTrapClaim: true,
+    version: room.version + 1,
+    deadlineMs: finished ? 0 : nowMs + engine.turnSeconds * 1000,
+  );
+}
+
+/// انتهاء مهلة الشهادة من غير إجماع يفشل الادعاء. أي عضو يقدر
+/// يندهها بعد المهلة فالجيم ما يعلّقش لو شاهد انقطع.
+RoomData expireVoiceTrapClaim(RoomData room, {required int nowMs}) {
+  final claim = room.trapClaim;
+  if (claim == null || nowMs <= claim.expiresMs) return room;
+  return _failTrapClaim(room, nowMs: nowMs);
 }
 
 /// رجوع للوبي بعد نهاية الجيم عشان جيم تاني بنفس الشلة.

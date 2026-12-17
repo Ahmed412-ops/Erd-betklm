@@ -294,8 +294,22 @@ class GameEngine {
 
   /// قرد كامل وقّع لاعب نشط رد عليه: القرد ينزل ل3 ويرجع
   /// ويبدأ كلمة جديدة، واللي رد يزيد ربع (ممكن يبقى هو القرد).
-  GameEvent monkeyTrap({required int monkeyId, required int replierId}) {
-    if (!allowComeback) {
+  ///
+  /// [witnessedVoice] للأونلاين بس (قرار أحمد 2026-12-17): الوقعة
+  /// الصوتية بشهادة كل الموجودين بتشتغل حتى لو فاضل اتنين نشطين،
+  /// لأن الشهود بيحسموا إن الرد حصل فعلًا. الوقعة النصية في الشات
+  /// والمحلي لسه محتاجين 3 نشطين على الأقل.
+  GameEvent monkeyTrap({
+    required int monkeyId,
+    required int replierId,
+    bool witnessedVoice = false,
+  }) {
+    final allowed = witnessedVoice
+        ? (comebackWithBots || players.every((p) => !p.isBot)) &&
+              activeCount >= 2 &&
+              !isFinished
+        : allowComeback;
+    if (!allowed) {
       throw StateError('رجوع القرد مش متاح دلوقتي');
     }
     if (phase != GamePhase.playing) {

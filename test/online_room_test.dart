@@ -292,4 +292,211 @@ void main() {
       expect(restored.memberUids, ['host', 'p2', 'p3']);
     });
   });
+
+  group('الوقعة الصوتية وشهادة الكل', () {
+    /// host قرد كامل، وp2/p3/p4 نشطين (شهود الوقعة على p2: p3 وp4).
+    RoomData voiceMonkeyRoom({int replierQuarters = 0, int active = 3}) {
+      var room = createRoom(
+        code: 'V1',
+        hostUid: 'host',
+        hostName: 'أحمد',
+        nowMs: now,
+      );
+      room = joinRoom(room, uid: 'p2', name: 'سارة', nowMs: now);
+      room = joinRoom(room, uid: 'p3', name: 'كريم', nowMs: now);
+      room = joinRoom(room, uid: 'p4', name: 'منى', nowMs: now);
+      for (final uid in ['p2', 'p3', 'p4']) {
+        room = setReady(room, uid: uid, ready: true);
+      }
+      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      final engine = room.engine(bank);
+      engine.players[0].quarters = 4;
+      engine.players[1].quarters = replierQuarters;
+      if (active == 2) engine.players[3].quarters = 4; // p4 قرد كمان
+      engine.currentIndex = 1;
+      return room.copyWith(engineJson: engine.toJson());
+    }
+
+    RoomData claim(RoomData room, {int at = now + 4000}) => startVoiceTrapClaim(
+      room,
+      monkeyUid: 'host',
+      replierUid: 'p2',
+      nowMs: at,
+      bank: bank,
+    );
+
+    test('إجماع الشهود يرجع القرد واللي وقع يزيد ربع', () {
+      var room = claim(voiceMonkeyRoom());
+      expect(room.trapClaim!.witnessUids, ['p3', 'p4']);
+      // الحركات واقفة أثناء الشهادة.
+      expect(
+        () => move(room, 'p2', const LetterMove('م')),
+        throwsA(isA<RoomException>()),
+      );
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p3',
+        yes: true,
+        nowMs: now + 5000,
+        bank: bank,
+      );
+      expect(room.trapClaim, isNotNull); // لسه مستني p4
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p4',
+        yes: true,
+        nowMs: now + 6000,
+        bank: bank,
+      );
+      expect(room.trapClaim, isNull);
+      final engine = room.engine(bank);
+      expect(engine.players[0].quarters, 3);
+      expect(engine.players[1].quarters, 1);
+      expect(engine.current.id, 0); // القرد الراجع يبدأ
+      expect(room.deadlineMs, now + 6000 + 10000);
+    });
+
+    test('رفض شاهد واحد يفشل الادعاء والمؤقت يكمل من حيث وقف', () {
+      var room = claim(voiceMonkeyRoom()); // اتبعت بعد 4 ثواني من الدور
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p3',
+        yes: false,
+        nowMs: now + 9000,
+        bank: bank,
+      );
+      expect(room.trapClaim, isNull);
+      expect(room.engine(bank).players[0].quarters, 4); // لسه قرد كامل
+      // كان فاضل 6 ثواني في الدور، بيكملوا من لحظة الفشل.
+      expect(room.deadlineMs, now + 9000 + 6000);
+    });
+
+    test('انتهاء مهلة الشهادة من غير إجماع يفشل الادعاء', () {
+      var room = claim(voiceMonkeyRoom());
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p3',
+        yes: true,
+        nowMs: now + 5000,
+        bank: bank,
+      );
+      // قبل المهلة مفيش حاجة تحصل.
+      final early = expireVoiceTrapClaim(room, nowMs: now + 10000);
+      expect(early.trapClaim, isNotNull);
+      room = expireVoiceTrapClaim(
+        room,
+        nowMs: now + 4000 + trapClaimSeconds * 1000 + 1,
+      );
+      expect(room.trapClaim, isNull);
+      expect(room.engine(bank).players[0].quarters, 4);
+    });
+
+    test('فاضل اتنين نشطين والشهود موجودين: الرجوع شغال أونلاين', () {
+      var room = claim(voiceMonkeyRoom(active: 2));
+      // الشهود: p3 النشط وp4 القرد الكامل التاني.
+      expect(room.trapClaim!.witnessUids, ['p3', 'p4']);
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p3',
+        yes: true,
+        nowMs: now + 5000,
+        bank: bank,
+      );
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p4',
+        yes: true,
+        nowMs: now + 5000,
+        bank: bank,
+      );
+      final engine = room.engine(bank);
+      expect(engine.players[0].quarters, 3);
+      expect(engine.players[1].quarters, 1);
+    });
+
+    test('تبديل الأماكن لو اللي وقع كان عنده 3 أرباع', () {
+      var room = claim(voiceMonkeyRoom(replierQuarters: 3));
+      for (final witness in ['p3', 'p4']) {
+        room = voteVoiceTrap(
+          room,
+          witnessUid: witness,
+          yes: true,
+          nowMs: now + 5000,
+          bank: bank,
+        );
+      }
+      final engine = room.engine(bank);
+      expect(engine.players[0].quarters, 3);
+      expect(engine.players[1].isFullMonkey, isTrue);
+    });
+
+    test('مفيش شهود بشر: الادعاء ما يتبعتش أصلًا', () {
+      var room = createRoom(
+        code: 'V2',
+        hostUid: 'host',
+        hostName: 'أحمد',
+        nowMs: now,
+      );
+      room = joinRoom(room, uid: 'p2', name: 'سارة', nowMs: now);
+      room = addBot(room, actorUid: 'host', difficulty: BotDifficulty.easy);
+      room = setReady(room, uid: 'p2', ready: true);
+      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      final engine = room.engine(bank);
+      engine.players[0].quarters = 4;
+      engine.currentIndex = 1;
+      room = room.copyWith(engineJson: engine.toJson());
+      expect(() => claim(room), throwsA(isA<RoomException>()));
+    });
+
+    test('ادعاء واحد في المرة وتهدئة بعد الفشل ومنع الشهادة المكررة', () {
+      var room = claim(voiceMonkeyRoom());
+      expect(() => claim(room), throwsA(isA<RoomException>()));
+      // اللي وقع والقرد مش شهود.
+      expect(
+        () => voteVoiceTrap(
+          room,
+          witnessUid: 'p2',
+          yes: true,
+          nowMs: now + 5000,
+          bank: bank,
+        ),
+        throwsA(isA<RoomException>()),
+      );
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p3',
+        yes: true,
+        nowMs: now + 5000,
+        bank: bank,
+      );
+      expect(
+        () => voteVoiceTrap(
+          room,
+          witnessUid: 'p3',
+          yes: true,
+          nowMs: now + 5000,
+          bank: bank,
+        ),
+        throwsA(isA<RoomException>()),
+      );
+      room = voteVoiceTrap(
+        room,
+        witnessUid: 'p4',
+        yes: false,
+        nowMs: now + 6000,
+        bank: bank,
+      );
+      // تهدئة: ما يقدرش يدّعي على طول بعد الفشل.
+      expect(() => claim(room, at: now + 7000), throwsA(isA<RoomException>()));
+      final later = claim(room, at: now + 6000 + trapCooldownMs + 1);
+      expect(later.trapClaim, isNotNull);
+    });
+
+    test('حالة الادعاء بتتسلسل وترجع زي ما هي', () {
+      final room = claim(voiceMonkeyRoom());
+      final restored = RoomData.fromJson(room.toJson());
+      expect(restored.trapClaim!.monkeyUid, 'host');
+      expect(restored.trapClaim!.witnessUids, ['p3', 'p4']);
+    });
+  });
 }

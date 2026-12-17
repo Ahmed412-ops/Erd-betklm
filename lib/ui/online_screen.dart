@@ -11,6 +11,7 @@ import '../engine/game_engine.dart';
 import '../engine/normalize.dart';
 import '../online/room_logic.dart';
 import '../online/room_service.dart';
+import '../online/voice_service.dart';
 import 'app_theme.dart';
 import 'monkey_avatar.dart';
 
@@ -197,6 +198,9 @@ class _RoomScreenState extends State<RoomScreen> {
   int _announcedVersion = -1;
   ChatMessage? _replyTo;
   String? _error;
+  late final VoiceRoom _voice;
+  bool _voicePrompted = false;
+  int _claimExpireTriedVersion = -1;
 
   String get _uid => widget.service.uid;
   bool get _isHost => _room?.hostUid == _uid;
@@ -205,6 +209,11 @@ class _RoomScreenState extends State<RoomScreen> {
   void initState() {
     super.initState();
     _fx = FeedbackFx(widget.settings);
+    _voice = VoiceRoom(service: widget.service, code: widget.code, myUid: _uid);
+    _voice.state.addListener(() {
+      if (mounted) setState(() {});
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _promptVoice());
     _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) async {
       try {
         await widget.service.heartbeat(widget.code);
@@ -221,6 +230,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    _voice.dispose();
     _heartbeat?.cancel();
     _ticker?.cancel();
     _answerController.dispose();
@@ -243,6 +253,14 @@ class _RoomScreenState extends State<RoomScreen> {
     _room = room;
     _maybeBotMove(room);
     _maybeAnnounce(room);
+    if (room.status == RoomStatus.finished) {
+      _voice.stop();
+    } else {
+      _voice.syncPeers({
+        for (final p in room.players)
+          if (!p.isBot && !p.left) p.uid,
+      });
+    }
   }
 
   void _maybeAnnounce(RoomData room) {
@@ -261,6 +279,7 @@ class _RoomScreenState extends State<RoomScreen> {
   /// صاحب الغرفة بيحرّك البوتات (واللي خرجوا واتحولوا لبوتات).
   void _maybeBotMove(RoomData room) {
     if (!_isHost || room.status != RoomStatus.playing) return;
+    if (room.trapClaim != null) return;
     if (_botActingVersion == room.version) return;
     final engine = room.engine(_bank);
     final actorIndex = engine.phase == GamePhase.challenge
@@ -304,6 +323,16 @@ class _RoomScreenState extends State<RoomScreen> {
   void _maybeTimeout() {
     final room = _room;
     if (room == null || room.status != RoomStatus.playing) return;
+    if (room.trapClaim != null) {
+      // مؤقت الدور واقف أثناء الشهادة؛ بعد المهلة أي عضو يفشل الادعاء.
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (nowMs > room.trapClaim!.expiresMs &&
+          _claimExpireTriedVersion != room.version) {
+        _claimExpireTriedVersion = room.version;
+        _guard(() => widget.service.expireVoiceTrapClaim(widget.code));
+      }
+      return;
+    }
     if (_timeoutTriedVersion == room.version) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now < room.deadlineMs + timeoutGraceMs) return;
@@ -314,8 +343,83 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   Future<void> _leave() async {
+    await _voice.stop();
     await _guard(() => widget.service.leave(widget.code));
     if (mounted) Navigator.of(context).pop();
+  }
+
+  /// شرح عربي واضح قبل طلب إذن المايك من النظام.
+  Future<void> _promptVoice() async {
+    if (_voicePrompted || !mounted) return;
+    _voicePrompted = true;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('المايك مفتوح في الغرفة 🎙️'),
+        content: const Text(
+          'في الأونلاين الكلام صوتي: المايك هيبقى مفتوح طول الجيم '
+          'عشان تسمعوا بعض والقرد الكامل يستفزكم بصوته. '
+          'تقدر تكتم المايك في أي وقت، ولو رفضت هتسمع بس '
+          'واللعب هيكمل عادي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('العب من غير صوت'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('افتح المايك'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await _voice.start();
+  }
+
+  /// القرد الكامل يدّعي إن لاعب نشط رد عليه بالمايك.
+  Future<void> _claimTrap(RoomData room, GameEngine engine) async {
+    final targets = [
+      for (var i = 0; i < room.players.length; i++)
+        if (!room.players[i].isBot &&
+            !room.players[i].left &&
+            engine.players[i].isActive)
+          room.players[i],
+    ];
+    if (targets.isEmpty) return;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('وقعته! مين رد عليك؟ 🐒'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'اختار اللي رد عليك، وكل اللي في الغرفة لازم يشهدوا '
+              'عشان الوقعة تتحسب وترجع مكانك.',
+            ),
+            const SizedBox(height: 12),
+            for (final target in targets)
+              ListTile(
+                leading: const Icon(Icons.record_voice_over),
+                title: Text(target.name),
+                onTap: () => Navigator.pop(context, target.uid),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+        ],
+      ),
+    );
+    if (chosen != null) {
+      await _guard(
+        () => widget.service.startVoiceTrapClaim(widget.code, chosen),
+      );
+    }
   }
 
   @override
@@ -376,6 +480,8 @@ class _RoomScreenState extends State<RoomScreen> {
                           RoomStatus.finished => _finishedView(room),
                         },
                       ),
+                      if (room.trapClaim != null) _claimBanner(room),
+                      _voiceBar(room),
                       _chatBar(room),
                     ],
                   ),
@@ -478,7 +584,9 @@ class _RoomScreenState extends State<RoomScreen> {
     final myTurn = !inChallenge && engine.current.id == myIndex;
     final iAmChallenged = inChallenge && engine.challengedId == myIndex;
     final now = DateTime.now().millisecondsSinceEpoch;
-    final remainingMs = (room.deadlineMs - now).clamp(0, 1 << 31);
+    final remainingMs = room.trapClaim != null
+        ? room.trapClaim!.remainingMs
+        : (room.deadlineMs - now).clamp(0, 1 << 31);
     final totalMs =
         (inChallenge ? engine.challengeSeconds : engine.turnSeconds) * 1000;
 
@@ -534,12 +642,26 @@ class _RoomScreenState extends State<RoomScreen> {
                   const Padding(
                     padding: EdgeInsets.only(top: 8),
                     child: Text(
-                      '🐒 القرد الكامل بيتكلم في الشات... '
+                      '🐒 القرد الكامل بيتكلم بالمايك وفي الشات... '
                       'لو رديت عليه هيوقعك ويرجع مكانك!',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: Colors.black54),
                     ),
                   ),
+                if (myIndex >= 0 &&
+                    engine.players[myIndex].isFullMonkey &&
+                    !inChallenge &&
+                    room.trapClaim == null) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: () => _claimTrap(room, engine),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Colors.deepOrange.shade700,
+                    ),
+                    icon: const Icon(Icons.record_voice_over),
+                    label: const Text('وقعته! رد عليا 🐒'),
+                  ),
+                ],
                 if (inChallenge) ...[
                   const SizedBox(height: 16),
                   _challengePanel(room, engine, iAmChallenged),
@@ -619,6 +741,7 @@ class _RoomScreenState extends State<RoomScreen> {
                   ),
                 ),
                 Text(
+                  '${_voice.state.value.speakingUids.contains(rp.uid) ? '🎙️ ' : ''}'
                   '${p.name}${rp.left ? ' 🚪' : ''}${p.isFullMonkey ? ' 🐒' : ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -848,6 +971,104 @@ class _RoomScreenState extends State<RoomScreen> {
             ),
         ],
       ),
+    );
+  }
+
+  // ---------- الصوت والشهادة ----------
+  Widget _voiceBar(RoomData room) {
+    final voice = _voice.state.value;
+    final humans = room.players.where((p) => !p.isBot && !p.left).length;
+    final speakingNames = [
+      for (final p in room.players)
+        if (voice.speakingUids.contains(p.uid)) p.name,
+    ];
+    final (icon, label, action) = switch (voice.status) {
+      VoiceStatus.off => (
+        Icons.mic_off,
+        'الصوت مقفول — دوس تفتح المايك',
+        () => _voice.start(),
+      ),
+      VoiceStatus.starting => (Icons.mic, 'بيجهز الصوت...', null),
+      VoiceStatus.on => (
+        voice.muted ? Icons.mic_off : Icons.mic,
+        voice.muted
+            ? 'المايك مكتوم — دوس تتكلم'
+            : 'المايك مفتوح (${voice.connectedUids.length}/${humans - 1} متصل)',
+        () => _voice.toggleMute(),
+      ),
+      VoiceStatus.listenOnly => (
+        Icons.hearing,
+        'بتسمع بس (إذن المايك مرفوض) — دوس تحاول تاني',
+        () => _voice.start(),
+      ),
+      VoiceStatus.failed => (
+        Icons.mic_off,
+        'الصوت مش شغال عندك، اللعب مكمل — دوس تحاول تاني',
+        () => _voice.start(),
+      ),
+    };
+    return Container(
+      color: AppColors.tealDark.withValues(alpha: 0.08),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      child: Row(
+        children: [
+          IconButton.filledTonal(
+            onPressed: action,
+            icon: Icon(icon),
+            tooltip: label,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              speakingNames.isEmpty
+                  ? label
+                  : '🎙️ بيتكلم دلوقتي: ${speakingNames.join('، ')}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _claimBanner(RoomData room) {
+    final claim = room.trapClaim!;
+    final monkeyName = room.playerByUid(claim.monkeyUid)?.name ?? 'القرد';
+    final replierName = room.playerByUid(claim.replierUid)?.name ?? 'لاعب';
+    final iAmWitness = claim.witnessUids.contains(_uid);
+    final iVoted = claim.votes.containsKey(_uid);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final secondsLeft = ((claim.expiresMs - now) / 1000).ceil().clamp(0, 99);
+    return MaterialBanner(
+      backgroundColor: Colors.orange.shade100,
+      leading: const Icon(Icons.gavel),
+      content: Text(
+        '🐒 $monkeyName بيقول إن $replierName رد عليه بالمايك! '
+        'الشهود: ${claim.votes.length}/${claim.witnessUids.length} '
+        'شهدوا ($secondsLeft ث). مؤقت الدور واقف.',
+      ),
+      actions: [
+        if (iAmWitness && !iVoted) ...[
+          TextButton(
+            onPressed: () =>
+                _guard(() => widget.service.voteVoiceTrap(widget.code, false)),
+            child: const Text('لا، ما ردش'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                _guard(() => widget.service.voteVoiceTrap(widget.code, true)),
+            child: const Text('أشهد: أيوه رد'),
+          ),
+        ] else
+          Text(
+            _uid == claim.replierUid
+                ? 'مستني شهادة الكل عليك 👀'
+                : _uid == claim.monkeyUid
+                ? 'مستني الشهود يحسموا...'
+                : 'شهدت خلاص ✅',
+          ),
+      ],
     );
   }
 
