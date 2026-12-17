@@ -1,3 +1,5 @@
+import com.android.build.api.dsl.ApplicationExtension
+import java.awt.Color
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -18,7 +20,7 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-android {
+extensions.configure<ApplicationExtension> {
     namespace = "com.ahmed412.erd_betklm"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -57,12 +59,14 @@ android {
     sourceSets {
         getByName("main") {
             // أيقونات بتتولد وقت البناء من assets/logo_base64.txt
-            res.srcDir(layout.buildDirectory.dir("generated/launcherIcons/res"))
+            res.directories.add(
+                layout.buildDirectory.dir("generated/launcherIcons/res").get().asFile.absolutePath,
+            )
         }
     }
 
     buildTypes {
-        release {
+        getByName("release") {
             // Real signing when android/key.properties exists (CI creates it
             // from GitHub Secrets); debug-signed trial build otherwise.
             signingConfig = if (keystorePropertiesFile.exists()) {
@@ -124,7 +128,7 @@ val generateLauncherIcons = tasks.register("generateLauncherIcons") {
         val fgSize = 432
         val fg = BufferedImage(fgSize, fgSize, BufferedImage.TYPE_INT_RGB)
         val fgGraphics = fg.createGraphics()
-        fgGraphics.color = java.awt.Color(0x0B, 0x3B, 0x4D)
+        fgGraphics.color = Color(0x0B, 0x3B, 0x4D)
         fgGraphics.fillRect(0, 0, fgSize, fgSize)
         fgGraphics.setRenderingHint(
             RenderingHints.KEY_INTERPOLATION,
