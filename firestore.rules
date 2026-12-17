@@ -1,0 +1,48 @@
+rules_version = '2';
+
+// قواعد أمان «القرد بيتكلم» — غرف خاصة بكود دعوة.
+// الصق الملف ده في Firebase Console > Firestore Database > Rules
+// وبعدين دوس Publish. من غيره قاعدة production mode هتمنع كل حاجة.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isMember(room) {
+      return signedIn() && request.auth.uid in room.data.memberUids;
+    }
+
+    match /rooms/{code} {
+      // القراءة بكود الغرفة مسموحة لأي مستخدم مسجل دخول (حتى مجهول)
+      // عشان يقدر ينضم؛ الكود نفسه هو سر الدعوة. القائمة ممنوعة
+      // فمحدش يقدر يتصفح الغرف.
+      allow get: if signedIn();
+      allow list: if false;
+
+      // إنشاء غرفة: صاحبها هو المنشئ وعضو فيها.
+      allow create: if signedIn()
+        && request.resource.data.hostUid == request.auth.uid
+        && request.auth.uid in request.resource.data.memberUids;
+
+      // التعديل: أعضاء الغرفة، أو منضم جديد بيضيف نفسه للأعضاء.
+      allow update: if signedIn()
+        && (isMember(resource)
+            || request.auth.uid in request.resource.data.memberUids);
+
+      allow delete: if isMember(resource)
+        && resource.data.hostUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow read: if isMember(
+          get(/databases/$(database)/documents/rooms/$(code)));
+        allow create: if signedIn()
+          && request.resource.data.uid == request.auth.uid
+          && isMember(
+            get(/databases/$(database)/documents/rooms/$(code)));
+        allow update, delete: if false;
+      }
+    }
+  }
+}

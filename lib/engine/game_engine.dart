@@ -81,6 +81,7 @@ class GameEngine {
     required List<PlayerConfig> configs,
     this.turnSeconds = 10,
     this.challengeSeconds = 10,
+    this.comebackWithBots = false,
   }) : players = [
          for (var i = 0; i < configs.length; i++) Player(i, configs[i]),
        ] {
@@ -93,6 +94,9 @@ class GameEngine {
   final List<Player> players;
   final int turnSeconds;
   final int challengeSeconds;
+
+  /// الأونلاين: رجوع القرد بالشات شغال بين البشر حتى لو في بوتات.
+  final bool comebackWithBots;
 
   GamePhase phase = GamePhase.playing;
 
@@ -123,7 +127,9 @@ class GameEngine {
   /// رجوع القرد الكامل بالكلام شغال في لعب البشر على نفس
   /// الموبايل بس؛ في وضع البوتات القرد الكامل بيطلع نهائي.
   bool get allowComeback =>
-      players.every((p) => !p.isBot) && activeCount >= 3 && !isFinished;
+      (comebackWithBots || players.every((p) => !p.isBot)) &&
+      activeCount >= 3 &&
+      !isFinished;
 
   bool get canChallenge =>
       phase == GamePhase.playing &&
@@ -313,6 +319,46 @@ class GameEngine {
     history.add(event);
     _resetWord(monkey.id);
     return event;
+  }
+
+  /// حفظ الحالة كاملة (للمزامنة أونلاين عبر Firestore).
+  Map<String, dynamic> toJson() => {
+    'phase': phase.name,
+    'letters': letters,
+    'currentIndex': currentIndex,
+    'lastPlayerId': lastPlayerId,
+    'challengerId': challengerId,
+    'challengedId': challengedId,
+    'winnerId': winnerId,
+    'quarters': [for (final p in players) p.quarters],
+    'usedCountries': usedCountries.toList(),
+    'lastEvent': history.isEmpty
+        ? null
+        : {
+            'type': history.last.type.name,
+            'actorId': history.last.actorId,
+            'targetId': history.last.targetId,
+            'country': history.last.country?.display,
+            'letter': history.last.letter,
+          },
+  };
+
+  /// استرجاع حالة محفوظة على نفس إعدادات اللاعبين.
+  void restore(Map<String, dynamic> json) {
+    phase = GamePhase.values.byName(json['phase'] as String);
+    letters = json['letters'] as String? ?? '';
+    currentIndex = (json['currentIndex'] as num).toInt();
+    lastPlayerId = (json['lastPlayerId'] as num?)?.toInt();
+    challengerId = (json['challengerId'] as num?)?.toInt();
+    challengedId = (json['challengedId'] as num?)?.toInt();
+    winnerId = (json['winnerId'] as num?)?.toInt();
+    final quarters = (json['quarters'] as List).cast<num>();
+    for (var i = 0; i < players.length && i < quarters.length; i++) {
+      players[i].quarters = quarters[i].toInt();
+    }
+    usedCountries
+      ..clear()
+      ..addAll((json['usedCountries'] as List).cast<String>());
   }
 
   /// جيم جديد بنفس اللاعبين.

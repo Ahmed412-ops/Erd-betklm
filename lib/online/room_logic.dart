@@ -1,0 +1,546 @@
+import 'dart:math';
+
+import '../engine/country_bank.dart';
+import '../engine/game_engine.dart';
+
+/// منطق غرف الأونلاين النقي: من غير Firebase، عشان يتختبر
+/// بمحاكاة. خدمة Firestore بتطبق نفس الدوال دي جوه transaction
+/// على مستند الغرفة، فكل الأجهزة تشوف نفس النتيجة.
+
+enum RoomStatus { lobby, playing, finished }
+
+class RoomException implements Exception {
+  RoomException(this.message);
+  final String message;
+  @override
+  String toString() => message;
+}
+
+class RoomPlayer {
+  const RoomPlayer({
+    required this.uid,
+    required this.name,
+    this.isBot = false,
+    this.difficulty = BotDifficulty.medium,
+    this.ready = false,
+    this.left = false,
+    this.lastSeenMs = 0,
+  });
+
+  final String uid;
+  final String name;
+  final bool isBot;
+  final BotDifficulty difficulty;
+  final bool ready;
+
+  /// خرج من الجيم: بيتحول لبوت مؤقت عشان الجيم ما يبوظش.
+  final bool left;
+  final int lastSeenMs;
+
+  bool get playsAsBot => isBot || left;
+
+  RoomPlayer copyWith({
+    bool? isBot,
+    bool? ready,
+    bool? left,
+    int? lastSeenMs,
+    String? name,
+  }) => RoomPlayer(
+    uid: uid,
+    name: name ?? this.name,
+    isBot: isBot ?? this.isBot,
+    difficulty: difficulty,
+    ready: ready ?? this.ready,
+    left: left ?? this.left,
+    lastSeenMs: lastSeenMs ?? this.lastSeenMs,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'uid': uid,
+    'name': name,
+    'isBot': isBot,
+    'difficulty': difficulty.name,
+    'ready': ready,
+    'left': left,
+    'lastSeenMs': lastSeenMs,
+  };
+
+  factory RoomPlayer.fromJson(Map<String, dynamic> json) => RoomPlayer(
+    uid: json['uid'] as String,
+    name: json['name'] as String,
+    isBot: json['isBot'] as bool? ?? false,
+    difficulty: BotDifficulty.values.byName(
+      json['difficulty'] as String? ?? 'medium',
+    ),
+    ready: json['ready'] as bool? ?? false,
+    left: json['left'] as bool? ?? false,
+    lastSeenMs: (json['lastSeenMs'] as num?)?.toInt() ?? 0,
+  );
+}
+
+class RoomData {
+  const RoomData({
+    required this.code,
+    required this.hostUid,
+    required this.status,
+    required this.players,
+    this.engineJson,
+    this.version = 0,
+    this.deadlineMs = 0,
+    this.turnSeconds = 10,
+    this.createdMs = 0,
+  });
+
+  final String code;
+  final String hostUid;
+  final RoomStatus status;
+  final List<RoomPlayer> players;
+
+  /// لقطة حالة المحرك (GameEngine.toJson) أثناء اللعب.
+  final Map<String, dynamic>? engineJson;
+
+  /// بيزيد مع كل حركة؛ الحماية من الحركات المكررة/القديمة.
+  final int version;
+
+  /// نهاية وقت الدور الحالي (epoch ms)؛ التايم أوت بيتحسب عليه
+  /// مع هامش سماح لفرق الساعات بين الأجهزة.
+  final int deadlineMs;
+  final int turnSeconds;
+  final int createdMs;
+
+  List<String> get memberUids => [
+    for (final p in players)
+      if (!p.isBot) p.uid,
+  ];
+
+  RoomPlayer? playerByUid(String uid) {
+    for (final p in players) {
+      if (p.uid == uid) return p;
+    }
+    return null;
+  }
+
+  int indexOfUid(String uid) => players.indexWhere((p) => p.uid == uid);
+
+  RoomData copyWith({
+    String? hostUid,
+    RoomStatus? status,
+    List<RoomPlayer>? players,
+    Map<String, dynamic>? engineJson,
+    int? version,
+    int? deadlineMs,
+    int? turnSeconds,
+  }) => RoomData(
+    code: code,
+    hostUid: hostUid ?? this.hostUid,
+    status: status ?? this.status,
+    players: players ?? this.players,
+    engineJson: engineJson ?? this.engineJson,
+    version: version ?? this.version,
+    deadlineMs: deadlineMs ?? this.deadlineMs,
+    turnSeconds: turnSeconds ?? this.turnSeconds,
+    createdMs: createdMs,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'code': code,
+    'hostUid': hostUid,
+    'status': status.name,
+    'players': [for (final p in players) p.toJson()],
+    'memberUids': memberUids,
+    'engine': engineJson,
+    'version': version,
+    'deadlineMs': deadlineMs,
+    'turnSeconds': turnSeconds,
+    'createdMs': createdMs,
+  };
+
+  factory RoomData.fromJson(Map<String, dynamic> json) => RoomData(
+    code: json['code'] as String,
+    hostUid: json['hostUid'] as String,
+    status: RoomStatus.values.byName(json['status'] as String),
+    players: [
+      for (final p in (json['players'] as List))
+        RoomPlayer.fromJson((p as Map).cast<String, dynamic>()),
+    ],
+    engineJson: (json['engine'] as Map?)?.cast<String, dynamic>(),
+    version: (json['version'] as num?)?.toInt() ?? 0,
+    deadlineMs: (json['deadlineMs'] as num?)?.toInt() ?? 0,
+    turnSeconds: (json['turnSeconds'] as num?)?.toInt() ?? 10,
+    createdMs: (json['createdMs'] as num?)?.toInt() ?? 0,
+  );
+
+  /// محرك مسترجع من اللقطة على إعدادات لاعبين الغرفة.
+  GameEngine engine(CountryBank bank) {
+    final engine = GameEngine(
+      bank: bank,
+      configs: [
+        for (final p in players)
+          PlayerConfig(
+            name: p.name,
+            isBot: p.playsAsBot,
+            difficulty: p.difficulty,
+          ),
+      ],
+      turnSeconds: turnSeconds,
+      challengeSeconds: 10,
+      comebackWithBots: true,
+    );
+    if (engineJson != null) engine.restore(engineJson!);
+    return engine;
+  }
+}
+
+/// كود غرفة قصير من غير حروف بتتلخبط (0/O و1/I).
+String generateRoomCode(Random random) {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  return List.generate(6, (_) => chars[random.nextInt(chars.length)]).join();
+}
+
+const botNames = [
+  'قرد الشلة',
+  'أبو ربع',
+  'سريع البديهة',
+  'المراوغ',
+  'حكيم الغابة',
+  'زعيم القرود',
+  'البلاف',
+];
+
+RoomData createRoom({
+  required String code,
+  required String hostUid,
+  required String hostName,
+  required int nowMs,
+  int turnSeconds = 10,
+}) => RoomData(
+  code: code,
+  hostUid: hostUid,
+  status: RoomStatus.lobby,
+  players: [
+    RoomPlayer(uid: hostUid, name: hostName, ready: true, lastSeenMs: nowMs),
+  ],
+  turnSeconds: turnSeconds,
+  createdMs: nowMs,
+);
+
+RoomData joinRoom(
+  RoomData room, {
+  required String uid,
+  required String name,
+  required int nowMs,
+}) {
+  if (room.status != RoomStatus.lobby) {
+    throw RoomException('الجيم بدأ خلاص في الغرفة دي');
+  }
+  final existing = room.playerByUid(uid);
+  if (existing != null) {
+    return room.copyWith(
+      players: [
+        for (final p in room.players)
+          p.uid == uid ? p.copyWith(lastSeenMs: nowMs, left: false) : p,
+      ],
+    );
+  }
+  if (room.players.length >= 8) {
+    throw RoomException('الغرفة كاملة (8 لاعبين)');
+  }
+  return room.copyWith(
+    players: [
+      ...room.players,
+      RoomPlayer(uid: uid, name: name, lastSeenMs: nowMs),
+    ],
+    version: room.version + 1,
+  );
+}
+
+void _requireHost(RoomData room, String uid) {
+  if (room.hostUid != uid) throw RoomException('صاحب الغرفة بس يقدر يعمل كده');
+}
+
+RoomData addBot(
+  RoomData room, {
+  required String actorUid,
+  required BotDifficulty difficulty,
+}) {
+  _requireHost(room, actorUid);
+  if (room.status != RoomStatus.lobby) {
+    throw RoomException('البوتات بتتضاف في اللوبي بس');
+  }
+  if (room.players.length >= 8) throw RoomException('الغرفة كاملة');
+  final usedNames = room.players.map((p) => p.name).toSet();
+  final name = botNames.firstWhere(
+    (n) => !usedNames.contains(n),
+    orElse: () => 'بوت ${room.players.length}',
+  );
+  return room.copyWith(
+    players: [
+      ...room.players,
+      RoomPlayer(
+        uid: 'bot-${room.version}-${room.players.length}',
+        name: name,
+        isBot: true,
+        difficulty: difficulty,
+        ready: true,
+      ),
+    ],
+    version: room.version + 1,
+  );
+}
+
+RoomData removePlayer(
+  RoomData room, {
+  required String actorUid,
+  required String targetUid,
+}) {
+  if (actorUid != targetUid) _requireHost(room, actorUid);
+  if (room.status == RoomStatus.lobby) {
+    final players = room.players.where((p) => p.uid != targetUid).toList();
+    if (players.isEmpty) throw RoomException('الغرفة فضيت');
+    var hostUid = room.hostUid;
+    if (hostUid == targetUid) {
+      hostUid = players.firstWhere((p) => !p.isBot).uid;
+    }
+    return room.copyWith(
+      players: players,
+      hostUid: hostUid,
+      version: room.version + 1,
+    );
+  }
+  // أثناء اللعب: اللي يخرج يتحول لبوت والجيم يكمل،
+  // ولو صاحب الغرفة خرج الملكية بتتنقل لأول بشري موجود.
+  final players = [
+    for (final p in room.players)
+      p.uid == targetUid ? p.copyWith(left: true) : p,
+  ];
+  var hostUid = room.hostUid;
+  if (hostUid == targetUid) {
+    final next = players.where((p) => !p.playsAsBot).firstOrNull;
+    if (next != null) hostUid = next.uid;
+  }
+  return room.copyWith(
+    players: players,
+    hostUid: hostUid,
+    version: room.version + 1,
+  );
+}
+
+RoomData setReady(RoomData room, {required String uid, required bool ready}) {
+  return room.copyWith(
+    players: [
+      for (final p in room.players) p.uid == uid ? p.copyWith(ready: ready) : p,
+    ],
+    version: room.version + 1,
+  );
+}
+
+RoomData touchPresence(
+  RoomData room, {
+  required String uid,
+  required int nowMs,
+}) {
+  return room.copyWith(
+    players: [
+      for (final p in room.players)
+        p.uid == uid ? p.copyWith(lastSeenMs: nowMs) : p,
+    ],
+  );
+}
+
+/// لو صاحب الغرفة انقطع، أي عضو يقدر يستلم الملكية عشان
+/// البوتات والتايم أوت يفضلوا شغالين.
+RoomData claimHostIfStale(
+  RoomData room, {
+  required String uid,
+  required int nowMs,
+  int staleAfterMs = 25000,
+}) {
+  final host = room.playerByUid(room.hostUid);
+  final stale =
+      host == null || host.left || nowMs - host.lastSeenMs > staleAfterMs;
+  if (!stale || room.hostUid == uid) return room;
+  if (room.playerByUid(uid) == null) throw RoomException('مش عضو في الغرفة');
+  return room.copyWith(hostUid: uid, version: room.version + 1);
+}
+
+RoomData startGame(
+  RoomData room, {
+  required String actorUid,
+  required int nowMs,
+  required CountryBank bank,
+}) {
+  _requireHost(room, actorUid);
+  if (room.status != RoomStatus.lobby) {
+    throw RoomException('الجيم شغال أصلًا');
+  }
+  if (room.players.length < 3) {
+    throw RoomException('لازم 3 لاعبين على الأقل (ضيف بوتات لو ناقص)');
+  }
+  final notReady = room.players.where((p) => !p.isBot && !p.ready);
+  if (notReady.isNotEmpty) {
+    throw RoomException('لسه في لاعبين مش جاهزين');
+  }
+  final engine = room.engine(bank);
+  return room.copyWith(
+    status: RoomStatus.playing,
+    engineJson: engine.toJson(),
+    version: room.version + 1,
+    deadlineMs: nowMs + room.turnSeconds * 1000,
+  );
+}
+
+sealed class RoomMove {
+  const RoomMove();
+}
+
+class LetterMove extends RoomMove {
+  const LetterMove(this.letter);
+  final String letter;
+}
+
+class ChallengeMove extends RoomMove {
+  const ChallengeMove();
+}
+
+class AnswerMove extends RoomMove {
+  const AnswerMove(this.answer);
+  final String? answer;
+}
+
+class TimeoutMove extends RoomMove {
+  const TimeoutMove();
+}
+
+/// رجوع القرد الكامل لما لاعب نشط يرد على رسالته في الشات.
+class TrapMove extends RoomMove {
+  const TrapMove({required this.monkeyUid, required this.replierUid});
+  final String monkeyUid;
+  final String replierUid;
+}
+
+/// هامش سماح قبل قبول التايم أوت عشان فرق ساعات الأجهزة.
+const timeoutGraceMs = 1500;
+
+/// تطبيق حركة واحدة على الغرفة مع التحقق من صاحب الحق فيها.
+/// [expectedVersion] بيمنع الحركات المكررة أو المبنية على حالة قديمة.
+RoomData applyMove(
+  RoomData room, {
+  required String actorUid,
+  required RoomMove move,
+  required int expectedVersion,
+  required int nowMs,
+  required CountryBank bank,
+}) {
+  if (room.status != RoomStatus.playing) {
+    throw RoomException('الجيم مش شغال');
+  }
+  if (expectedVersion != room.version) {
+    throw RoomException('الحالة اتغيرت، حدّث وحاول تاني');
+  }
+  final actor = room.playerByUid(actorUid);
+  if (actor == null || actor.isBot) {
+    throw RoomException('مش عضو في الغرفة');
+  }
+  final engine = room.engine(bank);
+
+  bool isHostDrivingBot(int playerIndex) =>
+      actorUid == room.hostUid && room.players[playerIndex].playsAsBot;
+
+  switch (move) {
+    case LetterMove(:final letter):
+      if (engine.current.id != room.indexOfUid(actorUid) &&
+          !isHostDrivingBot(engine.current.id)) {
+        throw RoomException('مش دورك');
+      }
+      engine.addLetter(letter);
+    case ChallengeMove():
+      if (engine.current.id != room.indexOfUid(actorUid) &&
+          !isHostDrivingBot(engine.current.id)) {
+        throw RoomException('مش دورك');
+      }
+      engine.challenge();
+    case AnswerMove(:final answer):
+      if (engine.phase != GamePhase.challenge) {
+        throw RoomException('مفيش تحدي شغال');
+      }
+      if (engine.challengedId != room.indexOfUid(actorUid) &&
+          !isHostDrivingBot(engine.challengedId!)) {
+        throw RoomException('الرد على المتشكك فيه بس');
+      }
+      engine.resolveChallenge(answer);
+    case TimeoutMove():
+      if (nowMs < room.deadlineMs + timeoutGraceMs) {
+        throw RoomException('الوقت لسه ما خلصش');
+      }
+      if (engine.phase == GamePhase.challenge) {
+        engine.resolveChallenge(null);
+      } else {
+        engine.timeout();
+      }
+    case TrapMove(:final monkeyUid, :final replierUid):
+      if (actorUid != replierUid) {
+        throw RoomException('اللي رد هو اللي بيتحاسب');
+      }
+      final monkeyIndex = room.indexOfUid(monkeyUid);
+      final replierIndex = room.indexOfUid(replierUid);
+      if (monkeyIndex < 0 || replierIndex < 0) {
+        throw RoomException('لاعب مش موجود');
+      }
+      if (room.players[monkeyIndex].isBot || room.players[replierIndex].isBot) {
+        throw RoomException('الرجوع بين البشر بس');
+      }
+      engine.monkeyTrap(monkeyId: monkeyIndex, replierId: replierIndex);
+  }
+
+  final finished = engine.isFinished;
+  return room.copyWith(
+    status: finished ? RoomStatus.finished : RoomStatus.playing,
+    engineJson: engine.toJson(),
+    version: room.version + 1,
+    deadlineMs: finished
+        ? 0
+        : nowMs +
+              (engine.phase == GamePhase.challenge
+                      ? engine.challengeSeconds
+                      : engine.turnSeconds) *
+                  1000,
+  );
+}
+
+/// هل الرد ده في الشات يوقّع اللي رد ويرجع القرد؟
+bool isTrapReply(
+  RoomData room, {
+  required String senderUid,
+  required String? replyToUid,
+  required CountryBank bank,
+}) {
+  if (replyToUid == null || room.status != RoomStatus.playing) return false;
+  final senderIndex = room.indexOfUid(senderUid);
+  final monkeyIndex = room.indexOfUid(replyToUid);
+  if (senderIndex < 0 || monkeyIndex < 0) return false;
+  if (room.players[senderIndex].isBot || room.players[monkeyIndex].isBot) {
+    return false;
+  }
+  final engine = room.engine(bank);
+  return engine.allowComeback &&
+      engine.phase == GamePhase.playing &&
+      engine.players[monkeyIndex].isFullMonkey &&
+      engine.players[senderIndex].isActive;
+}
+
+/// رجوع للوبي بعد نهاية الجيم عشان جيم تاني بنفس الشلة.
+RoomData backToLobby(RoomData room, {required String actorUid}) {
+  _requireHost(room, actorUid);
+  return RoomData(
+    code: room.code,
+    hostUid: room.hostUid,
+    status: RoomStatus.lobby,
+    players: [
+      for (final p in room.players)
+        p.copyWith(ready: p.isBot || p.uid == room.hostUid, left: false),
+    ],
+    version: room.version + 1,
+    turnSeconds: room.turnSeconds,
+    createdMs: room.createdMs,
+  );
+}

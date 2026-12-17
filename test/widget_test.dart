@@ -27,7 +27,7 @@ void main() {
     await tester.pump();
     expect(find.text('القرد بيتكلم'), findsOneWidget);
     expect(find.text('العب محلي — نفس الموبايل وبوتات'), findsOneWidget);
-    expect(find.text('العب أونلاين — قريبًا'), findsOneWidget);
+    expect(find.text('العب أونلاين — غرف خاصة'), findsOneWidget);
   });
 
   testWidgets('إعداد اللاعبين بيفتح من الرئيسية', (tester) async {

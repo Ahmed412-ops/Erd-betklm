@@ -4,11 +4,17 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/logo_data.dart';
 import 'app_theme.dart';
+import 'online_screen.dart';
 import 'setup_screen.dart';
 
 class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key, required this.settings});
+  const HomeScreen({
+    super.key,
+    required this.settings,
+    this.firebaseReady = false,
+  });
   final GameSettings settings;
+  final bool firebaseReady;
 
   @override
   Widget build(BuildContext context) {
@@ -59,9 +65,16 @@ class HomeScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: null,
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => OnlineEntryScreen(
+                        settings: settings,
+                        firebaseReady: firebaseReady,
+                      ),
+                    ),
+                  ),
                   icon: const Icon(Icons.public),
-                  label: const Text('العب أونلاين — قريبًا'),
+                  label: const Text('العب أونلاين — غرف خاصة'),
                 ),
               ),
               const SizedBox(height: 12),
