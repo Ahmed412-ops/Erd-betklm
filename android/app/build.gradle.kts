@@ -1,5 +1,10 @@
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.FileInputStream
+import java.util.Base64
 import java.util.Properties
+import javax.imageio.ImageIO
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
@@ -49,6 +54,13 @@ android {
         }
     }
 
+    sourceSets {
+        getByName("main") {
+            // أيقونات بتتولد وقت البناء من assets/logo_base64.txt
+            res.srcDir(layout.buildDirectory.dir("generated/launcherIcons/res"))
+        }
+    }
+
     buildTypes {
         release {
             // Real signing when android/key.properties exists (CI creates it
@@ -70,4 +82,66 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+// اللوجو المختار مضمّن Base64 في assets/logo_base64.txt لأن الرفع
+// للريبو نصي فقط؛ المهمة دي بتولّد أيقونات PNG بكل المقاسات
+// (mipmap + adaptive foreground) قبل أي بناء أندرويد.
+val generateLauncherIcons = tasks.register("generateLauncherIcons") {
+    val logoFile = rootProject.file("../assets/logo_base64.txt")
+    val outDir = layout.buildDirectory.dir("generated/launcherIcons/res")
+    inputs.file(logoFile)
+    outputs.dir(outDir)
+    doLast {
+        val bytes = Base64.getDecoder().decode(logoFile.readText().trim())
+        val source = ImageIO.read(ByteArrayInputStream(bytes))
+        fun writeIcon(relativePath: String, size: Int) {
+            val image = BufferedImage(size, size, BufferedImage.TYPE_INT_RGB)
+            val graphics = image.createGraphics()
+            graphics.setRenderingHint(
+                RenderingHints.KEY_INTERPOLATION,
+                RenderingHints.VALUE_INTERPOLATION_BILINEAR,
+            )
+            graphics.drawImage(source, 0, 0, size, size, null)
+            graphics.dispose()
+            val file = outDir.get().file(relativePath).asFile
+            file.parentFile.mkdirs()
+            ImageIO.write(image, "png", file)
+        }
+        val densities = mapOf(
+            "mdpi" to 48,
+            "hdpi" to 72,
+            "xhdpi" to 96,
+            "xxhdpi" to 144,
+            "xxxhdpi" to 192,
+        )
+        for ((density, size) in densities) {
+            writeIcon("mipmap-$density/ic_launcher.png", size)
+            writeIcon("mipmap-$density/ic_launcher_round.png", size)
+        }
+        // Adaptive foreground: اللوجو بهامش أمان عشان قص اللانشر
+        // ما ياكلش أطراف فقاعة التفكير.
+        val fgSize = 432
+        val fg = BufferedImage(fgSize, fgSize, BufferedImage.TYPE_INT_RGB)
+        val fgGraphics = fg.createGraphics()
+        fgGraphics.color = java.awt.Color(0x0B, 0x3B, 0x4D)
+        fgGraphics.fillRect(0, 0, fgSize, fgSize)
+        fgGraphics.setRenderingHint(
+            RenderingHints.KEY_INTERPOLATION,
+            RenderingHints.VALUE_INTERPOLATION_BILINEAR,
+        )
+        val inset = (fgSize * 0.14).toInt()
+        fgGraphics.drawImage(
+            source, inset, inset, fgSize - inset * 2, fgSize - inset * 2, null,
+        )
+        fgGraphics.dispose()
+        val fgFile = outDir.get()
+            .file("drawable-xxxhdpi/ic_launcher_foreground_png.png").asFile
+        fgFile.parentFile.mkdirs()
+        ImageIO.write(fg, "png", fgFile)
+    }
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(generateLauncherIcons)
 }
