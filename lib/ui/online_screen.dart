@@ -482,7 +482,7 @@ class _RoomScreenState extends State<RoomScreen> {
                       ),
                       if (room.trapClaim != null) _claimBanner(room),
                       _voiceBar(room),
-                      _chatBar(room),
+                      _chatBar(room, compact: room.trapClaim != null),
                     ],
                   ),
                 ),
@@ -494,85 +494,109 @@ class _RoomScreenState extends State<RoomScreen> {
   // ---------- اللوبي ----------
   Widget _lobbyView(RoomData room) {
     final me = room.playerByUid(_uid);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'كود الدعوة: ${room.code}',
-            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.tealDark,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'ابعت الكود لصحابك عشان يدخلوا. لازم 3 لاعبين على الأقل، '
-            'والبوتات تقدر تكمل العدد لحد 8.',
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 16),
-          for (final p in room.players)
-            Card(
-              child: ListTile(
-                leading: MonkeyAvatar(quarters: 0, size: 40),
-                title: Text(
-                  '${p.name}${p.uid == _uid ? ' (انت)' : ''}'
-                  '${p.uid == room.hostUid ? ' 👑' : ''}',
-                ),
-                subtitle: Text(
-                  p.isBot
-                      ? 'بوت ${p.difficulty.label}'
-                      : (p.ready ? 'جاهز ✅' : 'لسه مش جاهز'),
-                ),
-                trailing: _isHost && p.uid != _uid
-                    ? IconButton(
-                        icon: const Icon(Icons.person_remove),
-                        tooltip: p.isBot ? 'شيل البوت' : 'اطرد',
-                        onPressed: () => _guard(
-                          () => widget.service.kick(widget.code, p.uid),
-                        ),
-                      )
-                    : null,
-              ),
-            ),
-          const SizedBox(height: 16),
-          if (_isHost) ...[
-            Wrap(
-              spacing: 8,
-              alignment: WrapAlignment.center,
+    final meReady = me?.ready ?? false;
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                for (final d in BotDifficulty.values)
-                  OutlinedButton.icon(
-                    onPressed: room.players.length >= 8
-                        ? null
-                        : () => _guard(
-                            () => widget.service.addBot(widget.code, d),
-                          ),
-                    icon: const Icon(Icons.smart_toy),
-                    label: Text('ضيف بوت ${d.label}'),
+                Text(
+                  'كود الدعوة: ${room.code}',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.bold,
+                    color: AppColors.tealDark,
                   ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'ابعت الكود لصحابك عشان يدخلوا. لازم 3 لاعبين على الأقل، '
+                  'والبوتات تقدر تكمل العدد لحد 8.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 16),
+                for (final p in room.players)
+                  Card(
+                    child: ListTile(
+                      leading: MonkeyAvatar(quarters: 0, size: 40),
+                      title: Text(
+                        '${p.name}${p.uid == _uid ? ' (انت)' : ''}'
+                        '${p.uid == room.hostUid ? ' 👑' : ''}',
+                      ),
+                      subtitle: Text(
+                        p.isBot
+                            ? 'بوت ${p.difficulty.label}'
+                            : (p.ready ? 'جاهز ✅' : 'لسه مش جاهز'),
+                      ),
+                      trailing: _isHost && p.uid != _uid
+                          ? IconButton(
+                              icon: const Icon(Icons.person_remove),
+                              tooltip: p.isBot ? 'شيل البوت' : 'اطرد',
+                              onPressed: () => _guard(
+                                () => widget.service.kick(widget.code, p.uid),
+                              ),
+                            )
+                          : null,
+                    ),
+                  ),
+                if (_isHost) ...[
+                  const SizedBox(height: 16),
+                  Wrap(
+                    spacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final d in BotDifficulty.values)
+                        OutlinedButton.icon(
+                          onPressed: room.players.length >= 8
+                              ? null
+                              : () => _guard(
+                                  () => widget.service.addBot(widget.code, d),
+                                ),
+                          icon: const Icon(Icons.smart_toy),
+                          label: Text('ضيف بوت ${d.label}'),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: room.players.length < 3
-                  ? null
-                  : () => _guard(() => widget.service.startGame(widget.code)),
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('ابدأ الجيم'),
+          ),
+        ),
+        // زرار البدء/الجاهزية ثابت تحت دايمًا، مش تحت التمرير.
+        if (_isHost || me != null)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+            decoration: BoxDecoration(
+              color: AppColors.cream,
+              border: Border(
+                top: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
+              ),
             ),
-          ] else if (me != null)
-            FilledButton.icon(
-              onPressed: () =>
-                  _guard(() => widget.service.setReady(widget.code, !me.ready)),
-              icon: Icon(me.ready ? Icons.check_circle : Icons.hourglass_empty),
-              label: Text(me.ready ? 'أنا جاهز' : 'دوس لما تجهز'),
-            ),
-        ],
-      ),
+            child: _isHost
+                ? FilledButton.icon(
+                    onPressed: room.players.length < 3
+                        ? null
+                        : () => _guard(
+                            () => widget.service.startGame(widget.code),
+                          ),
+                    icon: const Icon(Icons.play_arrow),
+                    label: const Text('ابدأ الجيم'),
+                  )
+                : FilledButton.icon(
+                    onPressed: () => _guard(
+                      () => widget.service.setReady(widget.code, !meReady),
+                    ),
+                    icon: Icon(
+                      meReady ? Icons.check_circle : Icons.hourglass_empty,
+                    ),
+                    label: Text(meReady ? 'أنا جاهز' : 'دوس لما تجهز'),
+                  ),
+          ),
+      ],
     );
   }
 
@@ -638,16 +662,6 @@ class _RoomScreenState extends State<RoomScreen> {
                 _lettersDisplay(engine.letters),
                 const SizedBox(height: 8),
                 _lastEventText(room, engine),
-                if (engine.fullMonkeys.isNotEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 8),
-                    child: Text(
-                      '🐒 القرد الكامل بيتكلم بالمايك وفي الشات... '
-                      'لو رديت عليه هيوقعك ويرجع مكانك!',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  ),
                 if (myIndex >= 0 &&
                     engine.players[myIndex].isFullMonkey &&
                     !inChallenge &&
@@ -670,7 +684,21 @@ class _RoomScreenState extends State<RoomScreen> {
             ),
           ),
         ),
-        if (!inChallenge) _keyboard(room, engine, myTurn),
+        if (engine.fullMonkeys.isNotEmpty)
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
+            child: Text(
+              '🐒 القرد الكامل بيتكلم... لو رديت عليه هيوقعك ويرجع مكانك!',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.black54, fontSize: 13),
+            ),
+          ),
+        // أثناء شهادة الوقعة اللعب واقف، فالكيبورد يختفي
+        // عشان سؤال الشهادة وزراريه يبانوا بالكامل.
+        if (!inChallenge && room.trapClaim == null)
+          _keyboard(room, engine, myTurn),
       ],
     );
   }
@@ -1073,7 +1101,7 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   // ---------- الشات ----------
-  Widget _chatBar(RoomData room) {
+  Widget _chatBar(RoomData room, {bool compact = false}) {
     return Container(
       decoration: BoxDecoration(
         color: Colors.white.withValues(alpha: 0.7),
@@ -1083,7 +1111,8 @@ class _RoomScreenState extends State<RoomScreen> {
         mainAxisSize: MainAxisSize.min,
         children: [
           SizedBox(
-            height: 110,
+            // أثناء الشهادة الشات يتصغر عشان البانر يبان كله.
+            height: compact ? 56 : 110,
             child: StreamBuilder<List<ChatMessage>>(
               stream: widget.service.watchChat(widget.code),
               builder: (context, snapshot) {

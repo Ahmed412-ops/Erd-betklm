@@ -6,6 +6,16 @@ import 'package:erd_betklm/engine/game_engine.dart';
 import 'package:erd_betklm/online/room_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// عشوائية ثابتة للاختبارات القديمة: صاحب الغرفة يبدأ.
+class _ZeroRandom implements Random {
+  @override
+  int nextInt(int max) => 0;
+  @override
+  double nextDouble() => 0;
+  @override
+  bool nextBool() => false;
+}
+
 void main() {
   final bank = CountryBank(allCountries);
   const now = 1000000;
@@ -24,8 +34,13 @@ void main() {
     return room;
   }
 
-  RoomData started() =>
-      startGame(lobbyWith3(), actorUid: 'host', nowMs: now, bank: bank);
+  RoomData started() => startGame(
+    lobbyWith3(),
+    actorUid: 'host',
+    nowMs: now,
+    bank: bank,
+    random: _ZeroRandom(),
+  );
 
   RoomData move(RoomData room, String actor, RoomMove m, {int at = now}) =>
       applyMove(
@@ -51,6 +66,28 @@ void main() {
       expect(room.deadlineMs, now + 10000);
     });
 
+    test('البادئ عشوائي ومتزامن في حالة الغرفة', () {
+      final starters = <int>{};
+      for (var seed = 0; seed < 40; seed++) {
+        final room = startGame(
+          lobbyWith3(),
+          actorUid: 'host',
+          nowMs: now,
+          bank: bank,
+          random: Random(seed),
+        );
+        // البادئ محفوظ في لقطة المحرك، فأي جهاز يسترجع نفس البادئ.
+        final restored = RoomData.fromJson(room.toJson());
+        expect(
+          restored.engine(bank).currentIndex,
+          room.engine(bank).currentIndex,
+        );
+        starters.add(room.engine(bank).currentIndex);
+      }
+      expect(starters.length, greaterThan(1));
+      expect(starters.any((i) => i != 0), isTrue);
+    });
+
     test('ما يبدأش بأقل من 3 أو حد مش جاهز', () {
       var room = createRoom(
         code: 'X1',
@@ -60,12 +97,24 @@ void main() {
       );
       room = joinRoom(room, uid: 'p2', name: 'سارة', nowMs: now);
       expect(
-        () => startGame(room, actorUid: 'host', nowMs: now, bank: bank),
+        () => startGame(
+          room,
+          actorUid: 'host',
+          nowMs: now,
+          bank: bank,
+          random: _ZeroRandom(),
+        ),
         throwsA(isA<RoomException>()),
       );
       room = joinRoom(room, uid: 'p3', name: 'كريم', nowMs: now);
       expect(
-        () => startGame(room, actorUid: 'host', nowMs: now, bank: bank),
+        () => startGame(
+          room,
+          actorUid: 'host',
+          nowMs: now,
+          bank: bank,
+          random: _ZeroRandom(),
+        ),
         throwsA(isA<RoomException>()),
       );
     });
@@ -171,7 +220,13 @@ void main() {
       );
       room = addBot(room, actorUid: 'host', difficulty: BotDifficulty.easy);
       room = addBot(room, actorUid: 'host', difficulty: BotDifficulty.easy);
-      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      room = startGame(
+        room,
+        actorUid: 'host',
+        nowMs: now,
+        bank: bank,
+        random: _ZeroRandom(),
+      );
       room = move(room, 'host', const LetterMove('م'));
       // الدور على بوت: صاحب الغرفة يلعب بداله.
       final after = move(room, 'host', const LetterMove('ص'));
@@ -194,7 +249,13 @@ void main() {
       for (final uid in ['p2', 'p3', 'p4']) {
         room = setReady(room, uid: uid, ready: true);
       }
-      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      room = startGame(
+        room,
+        actorUid: 'host',
+        nowMs: now,
+        bank: bank,
+        random: _ZeroRandom(),
+      );
       final engine = room.engine(bank);
       engine.players[0].quarters = 4;
       engine.players[1].quarters = replierQuarters;
@@ -308,7 +369,13 @@ void main() {
       for (final uid in ['p2', 'p3', 'p4']) {
         room = setReady(room, uid: uid, ready: true);
       }
-      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      room = startGame(
+        room,
+        actorUid: 'host',
+        nowMs: now,
+        bank: bank,
+        random: _ZeroRandom(),
+      );
       final engine = room.engine(bank);
       engine.players[0].quarters = 4;
       engine.players[1].quarters = replierQuarters;
@@ -440,7 +507,13 @@ void main() {
       room = joinRoom(room, uid: 'p2', name: 'سارة', nowMs: now);
       room = addBot(room, actorUid: 'host', difficulty: BotDifficulty.easy);
       room = setReady(room, uid: 'p2', ready: true);
-      room = startGame(room, actorUid: 'host', nowMs: now, bank: bank);
+      room = startGame(
+        room,
+        actorUid: 'host',
+        nowMs: now,
+        bank: bank,
+        random: _ZeroRandom(),
+      );
       final engine = room.engine(bank);
       engine.players[0].quarters = 4;
       engine.currentIndex = 1;

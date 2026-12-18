@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:erd_betklm/data/countries_data.dart';
 import 'package:erd_betklm/engine/country_bank.dart';
 import 'package:erd_betklm/engine/game_engine.dart';
@@ -186,6 +188,33 @@ void main() {
       e.players[3].quarters = 4;
       expect(e.allowComeback, isFalse);
       expect(() => e.monkeyTrap(monkeyId: 3, replierId: 0), throwsStateError);
+    });
+
+    test('البادئ عشوائي مش ثابت على أول لاعب، والريماتش بيجدده', () {
+      GameEngine seeded(int seed) => GameEngine(
+        bank: CountryBank(allCountries),
+        configs: [
+          for (var i = 0; i < 4; i++) PlayerConfig(name: 'لاعب${i + 1}'),
+        ],
+        random: Random(seed),
+      );
+      final starters = {
+        for (var seed = 0; seed < 40; seed++) seeded(seed).currentIndex,
+      };
+      // مش دايمًا أول لاعب، وكل البادئين جوه عدد اللاعبين.
+      expect(starters.length, greaterThan(1));
+      expect(starters.every((i) => i >= 0 && i < 4), isTrue);
+      expect(starters.any((i) => i != 0), isTrue);
+      // نفس البذرة = نفس البادئ (قابلية إعادة الإنتاج).
+      expect(seeded(7).currentIndex, seeded(7).currentIndex);
+      // الريماتش بيختار من جديد بنفس مولّد العشوائية.
+      final e = seeded(3);
+      final rematchStarters = <int>{};
+      for (var i = 0; i < 20; i++) {
+        e.restart();
+        rematchStarters.add(e.currentIndex);
+      }
+      expect(rematchStarters.length, greaterThan(1));
     });
 
     test('إعادة اللعب بتصفّر كل حاجة', () {

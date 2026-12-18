@@ -28,6 +28,7 @@ class _GameScreenState extends State<GameScreen> {
   final TextEditingController _answerController = TextEditingController();
 
   Timer? _ticker;
+  Timer? _botTimer;
   double _remaining = 0;
   double _total = 1;
   void Function()? _onExpire;
@@ -43,6 +44,7 @@ class _GameScreenState extends State<GameScreen> {
       configs: widget.configs,
       turnSeconds: widget.settings.turnSeconds,
       challengeSeconds: 10,
+      random: Random(),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleTurn());
   }
@@ -50,6 +52,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _ticker?.cancel();
+    _botTimer?.cancel();
     _answerController.dispose();
     super.dispose();
   }
@@ -80,6 +83,7 @@ class _GameScreenState extends State<GameScreen> {
   // ---------- سير الأدوار ----------
   void _scheduleTurn() {
     if (!mounted) return;
+    _botTimer?.cancel();
     final token = ++_turnToken;
     setState(() {});
     if (_engine.isFinished) {
@@ -92,7 +96,7 @@ class _GameScreenState extends State<GameScreen> {
       _answerController.clear();
       if (challenged.isBot) {
         _startCountdown(_engine.challengeSeconds, () {});
-        Future.delayed(
+        _botTimer = Timer(
           Duration(milliseconds: 1400 + Random().nextInt(1400)),
           () {
             if (!mounted || token != _turnToken) return;
@@ -112,17 +116,20 @@ class _GameScreenState extends State<GameScreen> {
     final current = _engine.current;
     if (current.isBot) {
       _startCountdown(_engine.turnSeconds, () {});
-      Future.delayed(Duration(milliseconds: 900 + Random().nextInt(900)), () {
-        if (!mounted || token != _turnToken || _dialogOpen) return;
-        _stopCountdown();
-        switch (_brain.decide(_engine, current)) {
-          case BotLetter(:final letter):
-            _handleEvent(_engine.addLetter(letter));
-          case BotChallenge():
-            _fx.bad();
-            _handleEvent(_engine.challenge());
-        }
-      });
+      _botTimer = Timer(
+        Duration(milliseconds: 900 + Random().nextInt(900)),
+        () {
+          if (!mounted || token != _turnToken || _dialogOpen) return;
+          _stopCountdown();
+          switch (_brain.decide(_engine, current)) {
+            case BotLetter(:final letter):
+              _handleEvent(_engine.addLetter(letter));
+            case BotChallenge():
+              _fx.bad();
+              _handleEvent(_engine.challenge());
+          }
+        },
+      );
     } else {
       _startCountdown(_engine.turnSeconds, () {
         if (token != _turnToken) return;

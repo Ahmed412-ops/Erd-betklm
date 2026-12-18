@@ -256,7 +256,9 @@ class RoomData {
   );
 
   /// محرك مسترجع من اللقطة على إعدادات لاعبين الغرفة.
-  GameEngine engine(CountryBank bank) {
+  /// [random] بيستخدم بس عند بدء جيم جديد لاختيار البادئ،
+  /// وبيتحفظ في لقطة الحالة فكل الأجهزة تشوف نفس البادئ.
+  GameEngine engine(CountryBank bank, {Random? random}) {
     final engine = GameEngine(
       bank: bank,
       configs: [
@@ -270,6 +272,7 @@ class RoomData {
       turnSeconds: turnSeconds,
       challengeSeconds: 10,
       comebackWithBots: true,
+      random: random,
     );
     if (engineJson != null) engine.restore(engineJson!);
     return engine;
@@ -453,6 +456,7 @@ RoomData startGame(
   required String actorUid,
   required int nowMs,
   required CountryBank bank,
+  Random? random,
 }) {
   _requireHost(room, actorUid);
   if (room.status != RoomStatus.lobby) {
@@ -465,7 +469,7 @@ RoomData startGame(
   if (notReady.isNotEmpty) {
     throw RoomException('لسه في لاعبين مش جاهزين');
   }
-  final engine = room.engine(bank);
+  final engine = room.engine(bank, random: random ?? Random());
   return room.copyWith(
     status: RoomStatus.playing,
     engineJson: engine.toJson(),

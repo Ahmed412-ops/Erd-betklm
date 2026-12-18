@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'country_bank.dart';
 import 'normalize.dart';
 
@@ -82,13 +84,24 @@ class GameEngine {
     this.turnSeconds = 10,
     this.challengeSeconds = 10,
     this.comebackWithBots = false,
+    int? starterIndex,
+    Random? random,
   }) : players = [
          for (var i = 0; i < configs.length; i++) Player(i, configs[i]),
-       ] {
+       ],
+       _random = random {
     if (configs.length < 3 || configs.length > 8) {
       throw ArgumentError('عدد اللاعبين لازم يكون من 3 لـ 8');
     }
+    // أول لاعب يبدأ بأول حرف عشوائي كل جيم (قرار أحمد 2026-12-18)
+    // لما يتبعت random؛ من غيره يبدأ أول لاعب (للاختبارات).
+    currentIndex = starterIndex ?? random?.nextInt(configs.length) ?? 0;
+    if (currentIndex < 0 || currentIndex >= configs.length) {
+      throw ArgumentError('البادئ بره عدد اللاعبين');
+    }
   }
+
+  final Random? _random;
 
   final CountryBank bank;
   final List<Player> players;
@@ -383,6 +396,7 @@ class GameEngine {
     usedCountries.clear();
     history.clear();
     winnerId = null;
-    _resetWord(0);
+    // ريماتش: بادئ عشوائي جديد.
+    _resetWord(_random?.nextInt(players.length) ?? 0);
   }
 }
