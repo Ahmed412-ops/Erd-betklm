@@ -52,11 +52,14 @@ class HomeScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: FilledButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => SetupScreen(settings: settings),
-                    ),
-                  ),
+                  onPressed: () {
+                    FeedbackFx(settings).button();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SetupScreen(settings: settings),
+                      ),
+                    );
+                  },
                   icon: const Icon(Icons.groups),
                   label: const Text('العب محلي — نفس الموبايل وبوتات'),
                 ),
@@ -65,14 +68,17 @@ class HomeScreen extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 child: OutlinedButton.icon(
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => OnlineEntryScreen(
-                        settings: settings,
-                        firebaseReady: firebaseReady,
+                  onPressed: () {
+                    FeedbackFx(settings).button();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => OnlineEntryScreen(
+                          settings: settings,
+                          firebaseReady: firebaseReady,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                   icon: const Icon(Icons.public),
                   label: const Text('العب أونلاين — غرف خاصة'),
                 ),
@@ -82,9 +88,14 @@ class HomeScreen extends StatelessWidget {
                 children: [
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(builder: (_) => const RulesScreen()),
-                      ),
+                      onPressed: () {
+                        FeedbackFx(settings).button();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const RulesScreen(),
+                          ),
+                        );
+                      },
                       icon: const Icon(Icons.menu_book),
                       label: const Text('القواعد'),
                     ),
@@ -92,11 +103,14 @@ class HomeScreen extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: OutlinedButton.icon(
-                      onPressed: () => Navigator.of(context).push(
-                        MaterialPageRoute(
-                          builder: (_) => SettingsScreen(settings: settings),
-                        ),
-                      ),
+                      onPressed: () {
+                        FeedbackFx(settings).button();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => SettingsScreen(settings: settings),
+                          ),
+                        );
+                      },
                       icon: const Icon(Icons.settings),
                       label: const Text('الإعدادات'),
                     ),
@@ -125,7 +139,7 @@ class RulesScreen extends StatelessWidget {
     ),
     (
       'أشك',
-      'بدل ما تزوّد حرف، دوس «أشك» لو شاكك في اللي قبلك. لازم يقول دولة بتبدأ بالحروف في 10 ثواني. اللي يكسب التحدي يبدأ، والخسران يلبس ربع.',
+      'بدل ما تزوّد حرف، دوس «أشك» لو شاكك في اللي قبلك. لازم يقول دولة بتبدأ بالحروف في 15 ثانية. اللي يكسب التحدي يبدأ، والخسران يلبس ربع.',
     ),
     ('الوقت', 'لو وقت دورك خلص من غير ما تلعب، تلبس ربع وتبدأ انت من جديد.'),
     (
@@ -183,20 +197,36 @@ class SettingsScreen extends StatelessWidget {
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 8),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 5, label: Text('5 ثواني')),
-                ButtonSegment(value: 10, label: Text('10 ثواني')),
-                ButtonSegment(value: 15, label: Text('15 ثانية')),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final seconds in turnSecondOptions)
+                  ChoiceChip(
+                    label: Text(
+                      seconds == 60 ? 'دقيقة كاملة' : '$seconds ثانية',
+                    ),
+                    selected: settings.turnSeconds == seconds,
+                    onSelected: (_) {
+                      FeedbackFx(settings).button();
+                      settings.setTurnSeconds(seconds);
+                    },
+                  ),
               ],
-              selected: {settings.turnSeconds},
-              onSelectionChanged: (s) => settings.setTurnSeconds(s.first),
             ),
             const SizedBox(height: 16),
             SwitchListTile(
-              title: const Text('الصوت'),
+              title: const Text('الموسيقى الخلفية'),
+              subtitle: const Text('بتتوطى لوحدها أثناء مكالمة الأونلاين'),
+              value: settings.music,
+              onChanged: settings.setMusic,
+            ),
+            SwitchListTile(
+              title: const Text('المؤثرات الصوتية'),
               value: settings.sound,
-              onChanged: settings.setSound,
+              onChanged: (v) {
+                settings.setSound(v);
+                if (v) FeedbackFx(settings).ready();
+              },
             ),
             SwitchListTile(
               title: const Text('الاهتزاز'),
@@ -206,7 +236,7 @@ class SettingsScreen extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                'وقت الرد على تحدي «أشك» ثابت 10 ثواني.',
+                'وقت الرد على تحدي «أشك» ثابت 15 ثانية.',
                 style: TextStyle(color: Colors.black54),
               ),
             ),

@@ -270,7 +270,7 @@ class RoomData {
           ),
       ],
       turnSeconds: turnSeconds,
-      challengeSeconds: 10,
+      challengeSeconds: challengeSecondsDefault,
       comebackWithBots: true,
       random: random,
     );

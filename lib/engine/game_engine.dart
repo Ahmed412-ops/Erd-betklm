@@ -3,6 +3,9 @@ import 'dart:math';
 import 'country_bank.dart';
 import 'normalize.dart';
 
+/// مهلة رد المتشكك فيه على تحدي «أشك» (قرار أحمد 2026-12-18).
+const int challengeSecondsDefault = 15;
+
 enum BotDifficulty { easy, medium, hard }
 
 extension BotDifficultyLabel on BotDifficulty {
@@ -82,7 +85,7 @@ class GameEngine {
     required this.bank,
     required List<PlayerConfig> configs,
     this.turnSeconds = 10,
-    this.challengeSeconds = 10,
+    this.challengeSeconds = challengeSecondsDefault,
     this.comebackWithBots = false,
     int? starterIndex,
     Random? random,

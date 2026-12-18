@@ -12,7 +12,9 @@ import '../engine/normalize.dart';
 import '../online/room_logic.dart';
 import '../online/room_service.dart';
 import '../online/voice_service.dart';
+import '../audio/game_audio.dart';
 import 'app_theme.dart';
+import 'letters_display.dart';
 import 'monkey_avatar.dart';
 
 /// دخول الأونلاين: إنشاء غرفة خاصة أو انضمام بكود دعوة.
@@ -35,6 +37,7 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
   final _codeController = TextEditingController();
   RoomService? _service;
   bool _busy = false;
+  int? _turnSeconds;
   String? _error;
 
   @override
@@ -105,6 +108,31 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
                 style: TextStyle(fontSize: 16),
               ),
               const SizedBox(height: 20),
+              const Text(
+                'وقت الدور في الغرفة',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                children: [
+                  for (final seconds in turnSecondOptions)
+                    ChoiceChip(
+                      label: Text(
+                        seconds == 60 ? 'دقيقة كاملة' : '$seconds ثانية',
+                      ),
+                      selected:
+                          (_turnSeconds ?? widget.settings.turnSeconds) ==
+                          seconds,
+                      onSelected: (_) {
+                        FeedbackFx(widget.settings).button();
+                        setState(() => _turnSeconds = seconds);
+                        widget.settings.setTurnSeconds(seconds);
+                      },
+                    ),
+                ],
+              ),
+              const SizedBox(height: 20),
               TextField(
                 controller: _nameController,
                 decoration: const InputDecoration(
@@ -119,7 +147,8 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
                     : () => _run(
                         (s) => s.createRoom(
                           name: _name,
-                          turnSeconds: widget.settings.turnSeconds,
+                          turnSeconds:
+                              _turnSeconds ?? widget.settings.turnSeconds,
                         ),
                       ),
                 icon: const Icon(Icons.add_circle),
@@ -201,6 +230,11 @@ class _RoomScreenState extends State<RoomScreen> {
   late final VoiceRoom _voice;
   bool _voicePrompted = false;
   int _claimExpireTriedVersion = -1;
+  Set<String> _knownUids = {};
+  Set<String> _knownReady = {};
+  bool _lobbySeen = false;
+  bool _winAnnounced = false;
+  String? _lastChatId;
 
   String get _uid => widget.service.uid;
   bool get _isHost => _room?.hostUid == _uid;
@@ -211,6 +245,11 @@ class _RoomScreenState extends State<RoomScreen> {
     _fx = FeedbackFx(widget.settings);
     _voice = VoiceRoom(service: widget.service, code: widget.code, myUid: _uid);
     _voice.state.addListener(() {
+      final status = _voice.state.value.status;
+      // الموسيقى تتوطى طول ما مكالمة الصوت شغالة.
+      GameAudio.instance.setDucked(
+        status == VoiceStatus.on || status == VoiceStatus.listenOnly,
+      );
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _promptVoice());
@@ -230,6 +269,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    GameAudio.instance.setDucked(false);
     _voice.dispose();
     _heartbeat?.cancel();
     _ticker?.cancel();
@@ -251,6 +291,27 @@ class _RoomScreenState extends State<RoomScreen> {
 
   void _onRoom(RoomData room) {
     _room = room;
+    if (room.status == RoomStatus.lobby) {
+      final uids = {for (final p in room.players) p.uid};
+      final ready = {
+        for (final p in room.players)
+          if (p.ready) p.uid,
+      };
+      if (_lobbySeen) {
+        if (uids.difference(_knownUids).any((u) => u != _uid)) _fx.join();
+        if (ready.difference(_knownReady).any((u) => u != _uid)) {
+          _fx.ready();
+        }
+      }
+      _knownUids = uids;
+      _knownReady = ready;
+      _lobbySeen = true;
+      _winAnnounced = false;
+    }
+    if (room.status == RoomStatus.finished && !_winAnnounced) {
+      _winAnnounced = true;
+      _fx.win();
+    }
     _maybeBotMove(room);
     _maybeAnnounce(room);
     if (room.status == RoomStatus.finished) {
@@ -269,10 +330,28 @@ class _RoomScreenState extends State<RoomScreen> {
     final event = room.engineJson?['lastEvent'] as Map?;
     if (event == null) return;
     final type = event['type'] as String?;
-    if (type == 'letterAdded' || type == 'challengeStarted') {
-      _fx.tap();
-    } else if (type != null) {
-      _fx.bad();
+    final engine = room.engine(_bank);
+    switch (type) {
+      case 'letterAdded':
+        _fx.letter(engine.letters.length);
+      case 'challengeStarted':
+        _fx.challenge();
+      case 'countryClosed':
+        _fx.closeCountry();
+      case 'timeout':
+        _fx.timeout();
+      case 'challengeAnswered':
+        _fx.challengeWin();
+      case 'challengeFailed':
+        _fx.challengeFail();
+      case 'monkeyTrap':
+        _fx.trap();
+    }
+    final targetId = (event['targetId'] as num?)?.toInt();
+    if (targetId != null &&
+        type != 'monkeyTrap' &&
+        engine.players[targetId].isFullMonkey) {
+      Future.delayed(const Duration(milliseconds: 450), _fx.fullMonkey);
     }
   }
 
@@ -784,38 +863,7 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  Widget _lettersDisplay(String letters) {
-    if (letters.isEmpty) {
-      return const Text(
-        'ابدأ دولة بحرف...',
-        style: TextStyle(fontSize: 22, color: Colors.black45),
-      );
-    }
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 6,
-      children: [
-        for (final ch in letters.split(''))
-          Container(
-            width: 48,
-            height: 56,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.tealDark,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              ch,
-              style: const TextStyle(
-                color: AppColors.cream,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget _lettersDisplay(String letters) => LettersDisplay(letters: letters);
 
   Widget _challengePanel(RoomData room, GameEngine engine, bool iAmChallenged) {
     final challenged = engine.players[engine.challengedId!];
@@ -827,7 +875,7 @@ class _RoomScreenState extends State<RoomScreen> {
           children: [
             Text(
               'يا ${challenged.name}، قول دولة بتبدأ بـ«${engine.letters}» '
-              'في 10 ثواني!',
+              'في ${engine.challengeSeconds} ثانية!',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
@@ -1117,6 +1165,15 @@ class _RoomScreenState extends State<RoomScreen> {
               stream: widget.service.watchChat(widget.code),
               builder: (context, snapshot) {
                 final messages = snapshot.data ?? const <ChatMessage>[];
+                if (messages.isNotEmpty && messages.last.id != _lastChatId) {
+                  final isFirst = _lastChatId == null;
+                  _lastChatId = messages.last.id;
+                  if (!isFirst && messages.last.uid != _uid) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => _fx.chat(),
+                    );
+                  }
+                }
                 if (messages.isEmpty) {
                   return const Center(
                     child: Text(

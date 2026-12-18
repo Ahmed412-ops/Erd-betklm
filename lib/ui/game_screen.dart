@@ -9,6 +9,7 @@ import '../engine/country_bank.dart';
 import '../engine/game_engine.dart';
 import '../engine/normalize.dart';
 import 'app_theme.dart';
+import 'letters_display.dart';
 import 'monkey_avatar.dart';
 
 class GameScreen extends StatefulWidget {
@@ -34,6 +35,7 @@ class _GameScreenState extends State<GameScreen> {
   void Function()? _onExpire;
   int _turnToken = 0;
   bool _dialogOpen = false;
+  bool _winAnnounced = false;
 
   @override
   void initState() {
@@ -43,7 +45,7 @@ class _GameScreenState extends State<GameScreen> {
       bank: CountryBank(allCountries),
       configs: widget.configs,
       turnSeconds: widget.settings.turnSeconds,
-      challengeSeconds: 10,
+      challengeSeconds: challengeSecondsDefault,
       random: Random(),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) => _scheduleTurn());
@@ -88,7 +90,10 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {});
     if (_engine.isFinished) {
       _stopCountdown();
-      _fx.good();
+      if (!_winAnnounced) {
+        _winAnnounced = true;
+        _fx.win();
+      }
       return;
     }
     if (_engine.phase == GamePhase.challenge) {
@@ -125,7 +130,6 @@ class _GameScreenState extends State<GameScreen> {
             case BotLetter(:final letter):
               _handleEvent(_engine.addLetter(letter));
             case BotChallenge():
-              _fx.bad();
               _handleEvent(_engine.challenge());
           }
         },
@@ -143,20 +147,45 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {});
     switch (event.type) {
       case GameEventType.letterAdded:
-        _fx.tap();
+        _fx.letter(_engine.letters.length);
         _scheduleTurn();
       case GameEventType.challengeStarted:
+        _fx.challenge();
         _scheduleTurn();
       case GameEventType.gameOver:
         _scheduleTurn();
       case GameEventType.countryClosed:
-      case GameEventType.timeout:
-      case GameEventType.challengeAnswered:
-      case GameEventType.challengeFailed:
-      case GameEventType.monkeyTrap:
-        _fx.bad();
+        _fx.closeCountry();
+        _maybeFullMonkey(event);
         await _announce(event);
         _scheduleTurn();
+      case GameEventType.timeout:
+        _fx.timeout();
+        _maybeFullMonkey(event);
+        await _announce(event);
+        _scheduleTurn();
+      case GameEventType.challengeAnswered:
+        _fx.challengeWin();
+        _maybeFullMonkey(event);
+        await _announce(event);
+        _scheduleTurn();
+      case GameEventType.challengeFailed:
+        _fx.challengeFail();
+        _maybeFullMonkey(event);
+        await _announce(event);
+        _scheduleTurn();
+      case GameEventType.monkeyTrap:
+        _fx.trap();
+        await _announce(event);
+        _scheduleTurn();
+    }
+  }
+
+  /// صوت القرد الكامل لما اللي لبس الربع يوصل لأربعة.
+  void _maybeFullMonkey(GameEvent event) {
+    final target = event.targetId;
+    if (target != null && _engine.players[target].isFullMonkey) {
+      Future.delayed(const Duration(milliseconds: 450), _fx.fullMonkey);
     }
   }
 
@@ -219,7 +248,6 @@ class _GameScreenState extends State<GameScreen> {
   void _onChallenge() {
     if (!_engine.canChallenge || _engine.current.isBot) return;
     _stopCountdown();
-    _fx.bad();
     _handleEvent(_engine.challenge());
   }
 
@@ -327,6 +355,7 @@ class _GameScreenState extends State<GameScreen> {
             onPressed: () {
               _stopCountdown();
               _turnToken++;
+              _winAnnounced = false;
               _engine.restart();
               _scheduleTurn();
             },
@@ -371,6 +400,8 @@ class _GameScreenState extends State<GameScreen> {
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: () {
+                _fx.button();
+                _winAnnounced = false;
                 _engine.restart();
                 _scheduleTurn();
               },
@@ -522,39 +553,7 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 
-  Widget _lettersDisplay() {
-    final letters = _engine.letters;
-    if (letters.isEmpty) {
-      return const Text(
-        'ابدأ دولة بحرف...',
-        style: TextStyle(fontSize: 22, color: Colors.black45),
-      );
-    }
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: 6,
-      children: [
-        for (final ch in letters.split(''))
-          Container(
-            width: 48,
-            height: 56,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.tealDark,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Text(
-              ch,
-              style: const TextStyle(
-                color: AppColors.cream,
-                fontSize: 28,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-      ],
-    );
-  }
+  Widget _lettersDisplay() => LettersDisplay(letters: _engine.letters);
 
   Widget _challengePanel() {
     final challenged = _engine.players[_engine.challengedId!];
@@ -566,7 +565,7 @@ class _GameScreenState extends State<GameScreen> {
           children: [
             Text(
               'يا ${challenged.name}، قول دولة بتبدأ بـ«${_engine.letters}» '
-              'في 10 ثواني!',
+              'في ${_engine.challengeSeconds} ثانية!',
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),

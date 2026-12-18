@@ -75,8 +75,10 @@ class BotBrain {
 
     final nextLetters = <String>{
       for (final c in possible)
-        if (c.normalizedPlay.length > engine.letters.length)
-          c.normalizedPlay[engine.letters.length],
+        for (final form in c.forms)
+          if (form.startsWith(engine.letters) &&
+              form.length > engine.letters.length)
+            form[engine.letters.length],
     }.toList();
     if (nextLetters.isEmpty) return BotLetter(_randomLetter());
 
@@ -106,9 +108,12 @@ class BotBrain {
             final after = engine.bank.startingWith(next, engine.usedCountries);
             score += after.length.clamp(0, 20).toDouble();
             final opponentCanClose = after.any(
-              (c) =>
-                  c.normalizedPlay.length == next.length + 1 &&
-                  _closes(engine, c.normalizedPlay),
+              (c) => c.forms.any(
+                (f) =>
+                    f.startsWith(next) &&
+                    f.length == next.length + 1 &&
+                    _closes(engine, f),
+              ),
             );
             if (opponentCanClose) score -= 35;
           }
@@ -145,6 +150,8 @@ class BotBrain {
       (a, b) => a.normalizedPlay.length.compareTo(b.normalizedPlay.length),
     );
     final pool = possible.take(3).toList();
-    return pool[_random.nextInt(pool.length)].display;
+    final chosen = pool[_random.nextInt(pool.length)];
+    // الرد بصيغة بتبدأ بالحروف فعلًا (ممكن تكون الاسم الدارج).
+    return engine.bank.formFor(chosen, engine.letters) ?? chosen.display;
   }
 }
