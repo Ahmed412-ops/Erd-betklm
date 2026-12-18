@@ -18,7 +18,6 @@ enum GameSound {
   win,
   join,
   ready,
-  chat,
 }
 
 const int synthSampleRate = 22050;
@@ -267,7 +266,6 @@ Uint8List synthSound(GameSound sound, {int variant = 0}) {
       _Track(0.4)
         ..tone(_a5, 0, 0.35, 0.26)
         ..tone(_d6, 0.02, 0.35, 0.18),
-    GameSound.chat => _Track(0.14)..sweep(650, 950, 0, 0.11, 0.22),
   };
   return track.toWav();
 }

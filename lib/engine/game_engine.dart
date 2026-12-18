@@ -111,7 +111,7 @@ class GameEngine {
   final int turnSeconds;
   final int challengeSeconds;
 
-  /// الأونلاين: رجوع القرد بالشات شغال بين البشر حتى لو في بوتات.
+  /// الأونلاين: رجوع القرد بالوقعة الصوتية شغال بين البشر حتى لو في بوتات.
   final bool comebackWithBots;
 
   GamePhase phase = GamePhase.playing;
@@ -313,8 +313,8 @@ class GameEngine {
   ///
   /// [witnessedVoice] للأونلاين بس (قرار أحمد 2026-12-17): الوقعة
   /// الصوتية بشهادة كل الموجودين بتشتغل حتى لو فاضل اتنين نشطين،
-  /// لأن الشهود بيحسموا إن الرد حصل فعلًا. الوقعة النصية في الشات
-  /// والمحلي لسه محتاجين 3 نشطين على الأقل.
+  /// لأن الشهود بيحسموا إن الرد حصل فعلًا. المحلي لسه محتاج
+  /// 3 نشطين على الأقل.
   GameEvent monkeyTrap({
     required int monkeyId,
     required int replierId,

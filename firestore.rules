@@ -46,15 +46,6 @@ service cloud.firestore {
         allow update: if false;
       }
 
-      match /messages/{messageId} {
-        allow read: if isMember(
-          get(/databases/$(database)/documents/rooms/$(code)));
-        allow create: if signedIn()
-          && request.resource.data.uid == request.auth.uid
-          && isMember(
-            get(/databases/$(database)/documents/rooms/$(code)));
-        allow update, delete: if false;
-      }
     }
   }
 }

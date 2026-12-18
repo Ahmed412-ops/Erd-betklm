@@ -165,7 +165,6 @@ class FeedbackFx {
   void win() => _play(GameSound.win, haptic: _Haptic.vibrate);
   void join() => _play(GameSound.join);
   void ready() => _play(GameSound.ready);
-  void chat() => _play(GameSound.chat);
   void good() => challengeWin();
   void bad() => quarter();
 }

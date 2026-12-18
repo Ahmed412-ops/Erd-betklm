@@ -193,7 +193,8 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
   }
 }
 
-/// شاشة الغرفة: لوبي ثم لعب ثم نتيجة، مع شات.
+/// شاشة الغرفة: لوبي ثم لعب ثم نتيجة. الكلام صوتي بالمايك بس،
+/// مفيش شات كتابة (قرار أحمد 2026-12-19).
 class RoomScreen extends StatefulWidget {
   const RoomScreen({
     super.key,
@@ -216,7 +217,6 @@ class _RoomScreenState extends State<RoomScreen> {
   final CountryBank _bank = CountryBank(allCountries);
   final BotBrain _brain = BotBrain(random: Random());
   final TextEditingController _answerController = TextEditingController();
-  final TextEditingController _chatController = TextEditingController();
   late final FeedbackFx _fx;
 
   Timer? _heartbeat;
@@ -225,7 +225,6 @@ class _RoomScreenState extends State<RoomScreen> {
   int _botActingVersion = -1;
   int _timeoutTriedVersion = -1;
   int _announcedVersion = -1;
-  ChatMessage? _replyTo;
   String? _error;
   late final VoiceRoom _voice;
   bool _voicePrompted = false;
@@ -234,7 +233,6 @@ class _RoomScreenState extends State<RoomScreen> {
   Set<String> _knownReady = {};
   bool _lobbySeen = false;
   bool _winAnnounced = false;
-  String? _lastChatId;
 
   String get _uid => widget.service.uid;
   bool get _isHost => _room?.hostUid == _uid;
@@ -274,7 +272,6 @@ class _RoomScreenState extends State<RoomScreen> {
     _heartbeat?.cancel();
     _ticker?.cancel();
     _answerController.dispose();
-    _chatController.dispose();
     super.dispose();
   }
 
@@ -561,7 +558,6 @@ class _RoomScreenState extends State<RoomScreen> {
                       ),
                       if (room.trapClaim != null) _claimBanner(room),
                       _voiceBar(room),
-                      _chatBar(room, compact: room.trapClaim != null),
                     ],
                   ),
                 ),
@@ -719,28 +715,40 @@ class _RoomScreenState extends State<RoomScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 8),
+        Text(
+          inChallenge
+              ? '${engine.players[engine.challengerId!].name} شك في '
+                    '${engine.players[engine.challengedId!].name}!'
+              : myTurn
+              ? 'الدور عليك!'
+              : 'الدور على ${engine.current.name}',
+          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+        ),
+        // حروف الكلمة ثابتة فوق الكيبورد على طول، بره أي تمرير،
+        // فما تتغطاش ولا تتقص في أي حالة (دوري/دور غيري/تحدي/شهادة).
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.65),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: AppColors.tealDark.withValues(alpha: 0.15),
+            ),
+          ),
+          child: _lettersDisplay(engine.letters),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: _lastEventText(room, engine),
+        ),
         Expanded(
           child: SingleChildScrollView(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
               children: [
-                const SizedBox(height: 8),
-                Text(
-                  inChallenge
-                      ? '${engine.players[engine.challengerId!].name} شك في '
-                            '${engine.players[engine.challengedId!].name}!'
-                      : myTurn
-                      ? 'الدور عليك!'
-                      : 'الدور على ${engine.current.name}',
-                  style: const TextStyle(
-                    fontSize: 19,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                _lettersDisplay(engine.letters),
-                const SizedBox(height: 8),
-                _lastEventText(room, engine),
                 if (myIndex >= 0 &&
                     engine.players[myIndex].isFullMonkey &&
                     !inChallenge &&
@@ -863,7 +871,8 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  Widget _lettersDisplay(String letters) => LettersDisplay(letters: letters);
+  Widget _lettersDisplay(String letters) =>
+      LettersDisplay(letters: letters, big: true);
 
   Widget _challengePanel(RoomData room, GameEngine engine, bool iAmChallenged) {
     final challenged = engine.players[engine.challengedId!];
@@ -1145,158 +1154,6 @@ class _RoomScreenState extends State<RoomScreen> {
                 : 'شهدت خلاص ✅',
           ),
       ],
-    );
-  }
-
-  // ---------- الشات ----------
-  Widget _chatBar(RoomData room, {bool compact = false}) {
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.7),
-        border: const Border(top: BorderSide(color: Colors.black12)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            // أثناء الشهادة الشات يتصغر عشان البانر يبان كله.
-            height: compact ? 56 : 110,
-            child: StreamBuilder<List<ChatMessage>>(
-              stream: widget.service.watchChat(widget.code),
-              builder: (context, snapshot) {
-                final messages = snapshot.data ?? const <ChatMessage>[];
-                if (messages.isNotEmpty && messages.last.id != _lastChatId) {
-                  final isFirst = _lastChatId == null;
-                  _lastChatId = messages.last.id;
-                  if (!isFirst && messages.last.uid != _uid) {
-                    WidgetsBinding.instance.addPostFrameCallback(
-                      (_) => _fx.chat(),
-                    );
-                  }
-                }
-                if (messages.isEmpty) {
-                  return const Center(
-                    child: Text(
-                      'الشات فاضي... القرد الكامل هيتكلم هنا 🐒',
-                      style: TextStyle(color: Colors.black54),
-                    ),
-                  );
-                }
-                return ListView.builder(
-                  reverse: true,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  itemCount: messages.length,
-                  itemBuilder: (context, i) {
-                    final message = messages[messages.length - 1 - i];
-                    final mine = message.uid == _uid;
-                    return InkWell(
-                      onTap: mine
-                          ? null
-                          : () => setState(() => _replyTo = message),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 3),
-                        child: RichText(
-                          text: TextSpan(
-                            style: const TextStyle(
-                              color: AppColors.ink,
-                              fontSize: 14,
-                            ),
-                            children: [
-                              TextSpan(
-                                text: '${message.name}: ',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: AppColors.tealDark,
-                                ),
-                              ),
-                              if (message.replyToName != null)
-                                TextSpan(
-                                  text: '↩ ${message.replyToName} ',
-                                  style: const TextStyle(color: Colors.black54),
-                                ),
-                              TextSpan(text: message.text),
-                              if (message.trap)
-                                const TextSpan(
-                                  text: ' 🐒 وقع ورجع القرد!',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.red,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-                );
-              },
-            ),
-          ),
-          if (_replyTo != null)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'بترد على ${_replyTo!.name}: «${_replyTo!.text}»',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(color: Colors.black54),
-                    ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.close, size: 18),
-                    onPressed: () => setState(() => _replyTo = null),
-                  ),
-                ],
-              ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _chatController,
-                    decoration: const InputDecoration(
-                      hintText: 'اكتب رسالة... (دوس على رسالة عشان ترد عليها)',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onSubmitted: (_) => _sendChat(),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: _sendChat,
-                  icon: const Icon(Icons.send),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _sendChat() {
-    final text = _chatController.text.trim();
-    if (text.isEmpty) return;
-    final replyTo = _replyTo;
-    _chatController.clear();
-    setState(() => _replyTo = null);
-    _guard(
-      () => widget.service.sendChat(
-        widget.code,
-        name: widget.myName,
-        text: text,
-        replyTo: replyTo,
-      ),
     );
   }
 }

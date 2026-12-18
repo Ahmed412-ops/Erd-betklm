@@ -10,45 +10,6 @@ import '../engine/game_engine.dart';
 import 'room_logic.dart';
 import 'room_logic.dart' as logic;
 
-class ChatMessage {
-  const ChatMessage({
-    required this.id,
-    required this.uid,
-    required this.name,
-    required this.text,
-    this.replyToId,
-    this.replyToUid,
-    this.replyToName,
-    this.trap = false,
-    this.createdMs = 0,
-  });
-
-  final String id;
-  final String uid;
-  final String name;
-  final String text;
-  final String? replyToId;
-  final String? replyToUid;
-  final String? replyToName;
-
-  /// الرسالة دي وقّعت صاحبها ورجعت القرد الكامل.
-  final bool trap;
-  final int createdMs;
-
-  factory ChatMessage.fromDoc(String id, Map<String, dynamic> json) =>
-      ChatMessage(
-        id: id,
-        uid: json['uid'] as String,
-        name: json['name'] as String,
-        text: json['text'] as String,
-        replyToId: json['replyToId'] as String?,
-        replyToUid: json['replyToUid'] as String?,
-        replyToName: json['replyToName'] as String?,
-        trap: json['trap'] as bool? ?? false,
-        createdMs: (json['createdMs'] as num?)?.toInt() ?? 0,
-      );
-}
-
 /// خدمة غرف الأونلاين على Firestore.
 /// كل حركة بتتطبق جوه transaction على مستند الغرفة باستخدام
 /// نفس منطق [logic.applyMove] النقي، فمفيش حركتين يعدّوا في نفس الوقت
@@ -135,18 +96,6 @@ class RoomService {
       .doc(code)
       .snapshots()
       .map((snap) => snap.exists ? RoomData.fromJson(snap.data()!) : null);
-
-  Stream<List<ChatMessage>> watchChat(String code) => _rooms
-      .doc(code)
-      .collection('messages')
-      .orderBy('createdMs')
-      .limitToLast(100)
-      .snapshots()
-      .map(
-        (snap) => [
-          for (final doc in snap.docs) ChatMessage.fromDoc(doc.id, doc.data()),
-        ],
-      );
 
   /// تعديل لوبي/حضور بسيط جوه transaction.
   Future<void> mutate(
@@ -293,56 +242,6 @@ class RoomService {
   Future<void> deleteSignal(String code, String signalId) =>
       _rooms.doc(code).collection('signals').doc(signalId).delete();
 
-  /// إرسال رسالة شات؛ لو رد على قرد كامل من لاعب نشط، الوقعة
-  /// بتتطبق على الغرفة في نفس الـ transaction.
-  Future<void> sendChat(
-    String code, {
-    required String name,
-    required String text,
-    ChatMessage? replyTo,
-  }) async {
-    final roomRef = _rooms.doc(code);
-    final messageRef = roomRef.collection('messages').doc();
-    final nowMs = DateTime.now().millisecondsSinceEpoch;
-    await _db.runTransaction((tx) async {
-      final snap = await tx.get(roomRef);
-      if (!snap.exists) throw RoomException('الغرفة مش موجودة');
-      var room = RoomData.fromJson(snap.data()!);
-      var trap = false;
-      if (replyTo != null &&
-          logic.isTrapReply(
-            room,
-            senderUid: uid,
-            replyToUid: replyTo.uid,
-            bank: _bank,
-          )) {
-        room = logic.applyMove(
-          room,
-          actorUid: uid,
-          move: TrapMove(monkeyUid: replyTo.uid, replierUid: uid),
-          expectedVersion: room.version,
-          nowMs: nowMs,
-          bank: _bank,
-        );
-        trap = true;
-        tx.update(roomRef, {
-          ...room.toJson(),
-          'updatedAt': FieldValue.serverTimestamp(),
-        });
-      }
-      tx.set(messageRef, {
-        'uid': uid,
-        'name': name,
-        'text': text,
-        'replyToId': replyTo?.id,
-        'replyToUid': replyTo?.uid,
-        'replyToName': replyTo?.name,
-        'trap': trap,
-        'createdMs': nowMs,
-        'createdAt': FieldValue.serverTimestamp(),
-      });
-    });
-  }
 }
 
 /// تهيئة Firebase بأمان: لو فشلت (مفيش نت/إعدادات) المود المحلي

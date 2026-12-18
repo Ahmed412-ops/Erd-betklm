@@ -500,13 +500,6 @@ class TimeoutMove extends RoomMove {
   const TimeoutMove();
 }
 
-/// رجوع القرد الكامل لما لاعب نشط يرد على رسالته في الشات.
-class TrapMove extends RoomMove {
-  const TrapMove({required this.monkeyUid, required this.replierUid});
-  final String monkeyUid;
-  final String replierUid;
-}
-
 /// هامش سماح قبل قبول التايم أوت عشان فرق ساعات الأجهزة.
 const timeoutGraceMs = 1500;
 
@@ -569,19 +562,6 @@ RoomData applyMove(
       } else {
         engine.timeout();
       }
-    case TrapMove(:final monkeyUid, :final replierUid):
-      if (actorUid != replierUid) {
-        throw RoomException('اللي رد هو اللي بيتحاسب');
-      }
-      final monkeyIndex = room.indexOfUid(monkeyUid);
-      final replierIndex = room.indexOfUid(replierUid);
-      if (monkeyIndex < 0 || replierIndex < 0) {
-        throw RoomException('لاعب مش موجود');
-      }
-      if (room.players[monkeyIndex].isBot || room.players[replierIndex].isBot) {
-        throw RoomException('الرجوع بين البشر بس');
-      }
-      engine.monkeyTrap(monkeyId: monkeyIndex, replierId: replierIndex);
   }
 
   final finished = engine.isFinished;
@@ -597,27 +577,6 @@ RoomData applyMove(
                       : engine.turnSeconds) *
                   1000,
   );
-}
-
-/// هل الرد ده في الشات يوقّع اللي رد ويرجع القرد؟
-bool isTrapReply(
-  RoomData room, {
-  required String senderUid,
-  required String? replyToUid,
-  required CountryBank bank,
-}) {
-  if (replyToUid == null || room.status != RoomStatus.playing) return false;
-  final senderIndex = room.indexOfUid(senderUid);
-  final monkeyIndex = room.indexOfUid(replyToUid);
-  if (senderIndex < 0 || monkeyIndex < 0) return false;
-  if (room.players[senderIndex].isBot || room.players[monkeyIndex].isBot) {
-    return false;
-  }
-  final engine = room.engine(bank);
-  return engine.allowComeback &&
-      engine.phase == GamePhase.playing &&
-      engine.players[monkeyIndex].isFullMonkey &&
-      engine.players[senderIndex].isActive;
 }
 
 /// مهلة شهادة الشهود على ادعاء الوقعة الصوتية.
