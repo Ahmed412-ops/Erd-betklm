@@ -24,10 +24,10 @@ void playLetters(GameEngine e, String letters) {
 
 void main() {
   group('قائمة الدول والتوحيد', () {
-    test('195 دولة من غير تكرار بعد التوحيد', () {
-      expect(allCountries.length, 195);
+    test('194 دولة من غير تكرار بعد التوحيد', () {
+      expect(allCountries.length, 194);
       final plays = allCountries.map((c) => c.normalizedPlay).toSet();
-      expect(plays.length, 195);
+      expect(plays.length, 194);
     });
 
     test('ال التعريف بتتشال وألمانيا بألف أصلية', () {

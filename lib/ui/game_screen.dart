@@ -448,7 +448,7 @@ class _GameScreenState extends State<GameScreen> {
                   _lettersDisplay(),
                   const SizedBox(height: 8),
                   Text(
-                    'دول اتلعبت: ${_engine.usedCountries.length} من 195',
+                    'دول اتلعبت: ${_engine.usedCountries.length} من ${allCountries.length}',
                     style: const TextStyle(color: Colors.black54),
                   ),
                   if (inChallenge) ...[
