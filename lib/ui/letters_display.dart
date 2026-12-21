@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -6,8 +8,14 @@ import 'app_theme.dart';
 /// الجديدة تتضاف على شماله، فالكلمة تتقرأ يمين لشمال طبيعي.
 /// الاتجاه RTL صريح هنا مهما كان اتجاه الشاشة اللي حواليه.
 ///
-/// [big] لشاشة الأونلاين: بلاطات أكبر في صف واحد بيتصغر تلقائيًا
-/// لو الكلمة طويلة، فالحروف كلها تبان واضحة فوق الكيبورد دايمًا.
+/// الحروف دايمًا في صف واحد مهما طالت الكلمة (أطول صيغة لعب
+/// 20 حرف): البلاطات والمسافات والخط بيصغروا تلقائيًا على قد
+/// العرض المتاح بدل ما الحروف تكمل في صف تاني وتضيع من عين
+/// اللاعبين. ارتفاع الصف بيقل بحد أدنى بس، فالكلمة كلها —
+/// وآخر حرف مميز بالبرتقالي — باينة بنظرة واحدة فوق الكيبورد
+/// في المحلي والأونلاين.
+///
+/// [big] لشاشة الأونلاين: بلاطات أكبر في الحالة العادية.
 class LettersDisplay extends StatelessWidget {
   const LettersDisplay({super.key, required this.letters, this.big = false});
 
@@ -24,45 +32,62 @@ class LettersDisplay extends StatelessWidget {
       );
     }
     final chars = letters.split('');
-    final tiles = [
-      for (var i = 0; i < chars.length; i++)
-        Container(
-          key: ValueKey('built-letter-$i'),
-          width: big ? 58 : 48,
-          height: big ? 68 : 56,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: i == chars.length - 1
-                ? AppColors.orange
-                : AppColors.tealDark,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Text(
-            chars[i],
-            style: TextStyle(
-              color: AppColors.cream,
-              fontSize: big ? 34 : 28,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-    ];
+    final baseTileWidth = big ? 58.0 : 48.0;
+    final baseTileHeight = big ? 68.0 : 56.0;
+    final baseFontSize = big ? 34.0 : 28.0;
+
     return Directionality(
       textDirection: TextDirection.rtl,
-      child: big
-          ? FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                spacing: 6,
-                children: tiles,
-              ),
-            )
-          : Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 6,
-              children: tiles,
-            ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final count = chars.length;
+          // مسافات أضيق كل ما الكلمة تطول، عشان البلاطات تاخد
+          // أكبر عرض ممكن بدل ما الفراغات تاكل الصف.
+          final spacing = count > 12 ? 2.0 : (count > 8 ? 4.0 : 6.0);
+          final available = constraints.maxWidth.isFinite
+              ? constraints.maxWidth
+              : baseTileWidth * count + spacing * (count - 1);
+          final tileWidth = math.min(
+            baseTileWidth,
+            (available - spacing * (count - 1)) / count,
+          );
+          // الارتفاع ما ينهارش مع التصغير: حد أدنى 36 حتى في
+          // أطول كلمة على أضيق موبايل، فالصف يفضل واضح.
+          final tileHeight = (tileWidth * 1.18).clamp(36.0, baseTileHeight);
+          final fontSize = (tileWidth * 0.66).clamp(10.0, baseFontSize);
+          final radius = math.min(12.0, tileWidth * 0.3);
+
+          return Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            spacing: spacing,
+            children: [
+              for (var i = 0; i < count; i++)
+                Container(
+                  key: ValueKey('built-letter-$i'),
+                  width: tileWidth,
+                  height: tileHeight,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: i == count - 1
+                        ? AppColors.orange
+                        : AppColors.tealDark,
+                    borderRadius: BorderRadius.circular(radius),
+                  ),
+                  child: Text(
+                    chars[i],
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: AppColors.cream,
+                      fontSize: fontSize,
+                      fontWeight: FontWeight.bold,
+                      height: 1,
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
