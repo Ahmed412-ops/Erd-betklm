@@ -163,6 +163,7 @@ class FeedbackFx {
   void fullMonkey() => _play(GameSound.fullMonkey, haptic: _Haptic.vibrate);
   void trap() => _play(GameSound.trap, haptic: _Haptic.vibrate);
   void win() => _play(GameSound.win, haptic: _Haptic.vibrate);
+  void coinFlip() => _play(GameSound.coinFlip, haptic: _Haptic.mediumImpact);
   void join() => _play(GameSound.join);
   void ready() => _play(GameSound.ready);
   void good() => challengeWin();

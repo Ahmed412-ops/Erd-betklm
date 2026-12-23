@@ -178,7 +178,8 @@ class RoomService {
     ),
   );
 
-  /// ادعاء وقعة صوتية من القرد الكامل + شهادة الشهود.
+  /// ادعاء وقعة صوتية من القرد الكامل + تصويت الشهود بالأغلبية،
+  /// والتعادل تحسمه عملة: قرد يرجع وموزة ما يرجعش.
   Future<void> startVoiceTrapClaim(String code, String replierUid) => mutate(
     code,
     (room) => logic.startVoiceTrapClaim(
@@ -198,14 +199,19 @@ class RoomService {
       yes: yes,
       nowMs: DateTime.now().millisecondsSinceEpoch,
       bank: _bank,
+      random: _random,
     ),
   );
 
+  /// تقدّم مرحلة الادعاء بعد انتهاء مهلتها (حسم التصويت
+  /// أو تطبيق النتيجة) — أي عضو يقدر يندهها.
   Future<void> expireVoiceTrapClaim(String code) => mutate(
     code,
     (room) => logic.expireVoiceTrapClaim(
       room,
       nowMs: DateTime.now().millisecondsSinceEpoch,
+      bank: _bank,
+      random: _random,
     ),
   );
 
@@ -241,7 +247,6 @@ class RoomService {
 
   Future<void> deleteSignal(String code, String signalId) =>
       _rooms.doc(code).collection('signals').doc(signalId).delete();
-
 }
 
 /// تهيئة Firebase بأمان: لو فشلت (مفيش نت/إعدادات) المود المحلي

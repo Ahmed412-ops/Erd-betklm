@@ -16,6 +16,7 @@ import '../audio/game_audio.dart';
 import 'app_theme.dart';
 import 'letters_display.dart';
 import 'monkey_avatar.dart';
+import 'trap_coin.dart';
 
 /// دخول الأونلاين: إنشاء غرفة خاصة أو انضمام بكود دعوة.
 class OnlineEntryScreen extends StatefulWidget {
@@ -229,6 +230,7 @@ class _RoomScreenState extends State<RoomScreen> {
   late final VoiceRoom _voice;
   bool _voicePrompted = false;
   int _claimExpireTriedVersion = -1;
+  String? _claimPhaseKey;
   Set<String> _knownUids = {};
   Set<String> _knownReady = {};
   bool _lobbySeen = false;
@@ -311,6 +313,7 @@ class _RoomScreenState extends State<RoomScreen> {
     }
     _maybeBotMove(room);
     _maybeAnnounce(room);
+    _maybeClaimFx(room);
     if (room.status == RoomStatus.finished) {
       _voice.stop();
     } else {
@@ -349,6 +352,42 @@ class _RoomScreenState extends State<RoomScreen> {
         type != 'monkeyTrap' &&
         engine.players[targetId].isFullMonkey) {
       Future.delayed(const Duration(milliseconds: 450), _fx.fullMonkey);
+    }
+  }
+
+  /// صوت/اهتزاز لحظات الادعاء الجديدة: تعادل، رمية عملة،
+  /// ونتيجة التصويت. نجاح الوقعة صوته بييجي مع حدث المحرك.
+  void _maybeClaimFx(RoomData room) {
+    final claim = room.trapClaim;
+    final key = claim == null ? null : '${claim.createdMs}-${claim.phase.name}';
+    if (key == _claimPhaseKey) return;
+    _claimPhaseKey = key;
+    if (claim == null) return;
+    switch (claim.phase) {
+      case TrapClaimPhase.voting:
+        break;
+      case TrapClaimPhase.result:
+        if (claim.outcome ?? false) {
+          _fx.ready();
+        } else {
+          _fx.challengeFail();
+        }
+      case TrapClaimPhase.coinFlip:
+        _fx.coinFlip();
+        // صوت النتيجة مع وقوع العملة واستقرارها، مش مع تطبيقها.
+        final settleMs =
+            claim.phaseExpiresMs -
+            trapCoinFlipMs +
+            trapCoinSpinMs -
+            DateTime.now().millisecondsSinceEpoch;
+        Future.delayed(Duration(milliseconds: settleMs.clamp(0, 10000)), () {
+          if (!mounted) return;
+          if (claim.coinOutcome ?? false) {
+            _fx.ready();
+          } else {
+            _fx.challengeFail();
+          }
+        });
     }
   }
 
@@ -400,10 +439,14 @@ class _RoomScreenState extends State<RoomScreen> {
     final room = _room;
     if (room == null || room.status != RoomStatus.playing) return;
     if (room.trapClaim != null) {
-      // مؤقت الدور واقف أثناء الشهادة؛ بعد المهلة أي عضو يفشل الادعاء.
+      // مؤقت الدور واقف أثناء التصويت والعرض والعملة؛ بعد مهلة
+      // المرحلة الحالية أي عضو يقدّم الادعاء للخطوة اللي بعدها.
+      final claim = room.trapClaim!;
+      final deadlineMs = claim.phase == TrapClaimPhase.voting
+          ? claim.expiresMs
+          : claim.phaseExpiresMs;
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      if (nowMs > room.trapClaim!.expiresMs &&
-          _claimExpireTriedVersion != room.version) {
+      if (nowMs > deadlineMs && _claimExpireTriedVersion != room.version) {
         _claimExpireTriedVersion = room.version;
         _guard(() => widget.service.expireVoiceTrapClaim(widget.code));
       }
@@ -471,8 +514,9 @@ class _RoomScreenState extends State<RoomScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'اختار اللي رد عليك، وكل اللي في الغرفة لازم يشهدوا '
-              'عشان الوقعة تتحسب وترجع مكانك.',
+              'اختار اللي رد عليك، وباقي اللي في الغرفة هيصوّتوا: '
+              'الأغلبية تحسم، ولو تعادلت الأصوات العملة تحسمها: '
+              'قرد يعني ترجع تلعب، وموزة يعني ما ترجعش.',
             ),
             const SizedBox(height: 12),
             for (final target in targets)
@@ -509,58 +553,75 @@ class _RoomScreenState extends State<RoomScreen> {
             if (mounted) _onRoom(room);
           });
         }
-        return Scaffold(
-          appBar: AppBar(
-            title: Text('غرفة ${widget.code}'),
-            actions: [
-              IconButton(
-                icon: const Icon(Icons.copy),
-                tooltip: 'انسخ الكود',
-                onPressed: () async {
-                  await Clipboard.setData(ClipboardData(text: widget.code));
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('الكود اتنسخ، ابعته لصحابك'),
-                      ),
-                    );
-                  }
-                },
-              ),
-              IconButton(
-                icon: const Icon(Icons.exit_to_app),
-                tooltip: 'اخرج من الغرفة',
-                onPressed: _leave,
-              ),
-            ],
-          ),
-          body: room == null
-              ? const Center(child: CircularProgressIndicator())
-              : SafeArea(
-                  child: Column(
-                    children: [
-                      if (_error != null)
-                        MaterialBanner(
-                          content: Text(_error!),
-                          actions: [
-                            TextButton(
-                              onPressed: () => setState(() => _error = null),
-                              child: const Text('تمام'),
-                            ),
-                          ],
-                        ),
-                      Expanded(
-                        child: switch (room.status) {
-                          RoomStatus.lobby => _lobbyView(room),
-                          RoomStatus.playing => _gameView(room),
-                          RoomStatus.finished => _finishedView(room),
-                        },
-                      ),
-                      if (room.trapClaim != null) _claimBanner(room),
-                      _voiceBar(room),
-                    ],
+        return Stack(
+          children: [
+            Scaffold(
+              appBar: AppBar(
+                title: Text('غرفة ${widget.code}'),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.copy),
+                    tooltip: 'انسخ الكود',
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: widget.code));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('الكود اتنسخ، ابعته لصحابك'),
+                          ),
+                        );
+                      }
+                    },
                   ),
-                ),
+                  IconButton(
+                    icon: const Icon(Icons.exit_to_app),
+                    tooltip: 'اخرج من الغرفة',
+                    onPressed: _leave,
+                  ),
+                ],
+              ),
+              body: room == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : SafeArea(
+                      child: Column(
+                        children: [
+                          if (_error != null)
+                            MaterialBanner(
+                              content: Text(_error!),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => _error = null),
+                                  child: const Text('تمام'),
+                                ),
+                              ],
+                            ),
+                          Expanded(
+                            child: switch (room.status) {
+                              RoomStatus.lobby => _lobbyView(room),
+                              RoomStatus.playing => _gameView(room),
+                              RoomStatus.finished => _finishedView(room),
+                            },
+                          ),
+                          if (room.trapClaim != null &&
+                              room.trapClaim!.phase != TrapClaimPhase.coinFlip)
+                            _claimBanner(room),
+                          _voiceBar(room),
+                        ],
+                      ),
+                    ),
+            ),
+            // عملة التعادل على الشاشة كاملة والبورد مضلّم وراها.
+            if (room?.trapClaim?.phase == TrapClaimPhase.coinFlip)
+              TrapCoinOverlay(
+                key: ValueKey('coin-${room!.trapClaim!.createdMs}'),
+                resultMonkey: room.trapClaim!.coinResultMonkey ?? true,
+                yesCount: room.trapClaim!.yesCount,
+                noCount: room.trapClaim!.noCount,
+                phaseExpiresMs: room.trapClaim!.phaseExpiresMs,
+                totalMs: trapCoinFlipMs,
+              ),
+          ],
         );
       },
     );
@@ -782,8 +843,8 @@ class _RoomScreenState extends State<RoomScreen> {
               style: TextStyle(color: Colors.black54, fontSize: 13),
             ),
           ),
-        // أثناء شهادة الوقعة اللعب واقف، فالكيبورد يختفي
-        // عشان سؤال الشهادة وزراريه يبانوا بالكامل.
+        // أثناء تصويت الوقعة اللعب واقف، فالكيبورد يختفي
+        // عشان سؤال التصويت وزراريه يبانوا بالكامل.
         if (!inChallenge && room.trapClaim == null)
           _keyboard(room, engine, myTurn),
       ],
@@ -1117,23 +1178,54 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
+  // ---------- بانر ادعاء الوقعة: تصويت ثم نتيجة/عملة ----------
   Widget _claimBanner(RoomData room) {
     final claim = room.trapClaim!;
     final monkeyName = room.playerByUid(claim.monkeyUid)?.name ?? 'القرد';
     final replierName = room.playerByUid(claim.replierUid)?.name ?? 'لاعب';
-    final iAmWitness = claim.witnessUids.contains(_uid);
-    final iVoted = claim.votes.containsKey(_uid);
     final now = DateTime.now().millisecondsSinceEpoch;
-    final secondsLeft = ((claim.expiresMs - now) / 1000).ceil().clamp(0, 99);
+    final counts = 'نعم: ${claim.yesCount} — لا: ${claim.noCount}';
+
+    final (String text, List<Widget> actions) = switch (claim.phase) {
+      TrapClaimPhase.voting => _votingBanner(
+        claim,
+        monkeyName,
+        replierName,
+        now,
+      ),
+      TrapClaimPhase.result => (
+        (claim.outcome ?? false)
+            ? 'نتيجة التصويت: $counts ✅ الوقعة اتحسبت! '
+                  '$monkeyName راجع مكان $replierName.'
+            : 'نتيجة التصويت: $counts ❌ الادعاء ما عدّاش، '
+                  'والجيم هيكمل من حيث وقف.',
+        [const Text('مؤقت الدور واقف')],
+      ),
+      TrapClaimPhase.coinFlip => ('', const <Widget>[]),
+    };
+
     return MaterialBanner(
       backgroundColor: Colors.orange.shade100,
       leading: const Icon(Icons.gavel),
-      content: Text(
-        '🐒 $monkeyName بيقول إن $replierName رد عليه بالمايك! '
-        'الشهود: ${claim.votes.length}/${claim.witnessUids.length} '
-        'شهدوا ($secondsLeft ث). مؤقت الدور واقف.',
-      ),
-      actions: [
+      content: Text(text),
+      actions: actions,
+    );
+  }
+
+  (String, List<Widget>) _votingBanner(
+    TrapClaim claim,
+    String monkeyName,
+    String replierName,
+    int now,
+  ) {
+    final iAmWitness = claim.witnessUids.contains(_uid);
+    final iVoted = claim.votes.containsKey(_uid);
+    final secondsLeft = ((claim.expiresMs - now) / 1000).ceil().clamp(0, 99);
+    return (
+      '🐒 $monkeyName بيقول إن $replierName رد عليه بالمايك! '
+          'الشهود صوّتوا: ${claim.votes.length}/${claim.witnessUids.length} '
+          '($secondsLeft ث) — الأغلبية تحسم ومؤقت الدور واقف.',
+      [
         if (iAmWitness && !iVoted) ...[
           TextButton(
             onPressed: () =>
@@ -1143,15 +1235,15 @@ class _RoomScreenState extends State<RoomScreen> {
           FilledButton(
             onPressed: () =>
                 _guard(() => widget.service.voteVoiceTrap(widget.code, true)),
-            child: const Text('أشهد: أيوه رد'),
+            child: const Text('أيوه، رد عليه'),
           ),
         ] else
           Text(
             _uid == claim.replierUid
-                ? 'مستني شهادة الكل عليك 👀'
+                ? 'التصويت شغال عليك 👀'
                 : _uid == claim.monkeyUid
-                ? 'مستني الشهود يحسموا...'
-                : 'شهدت خلاص ✅',
+                ? 'مستني نتيجة التصويت...'
+                : 'صوّتت خلاص ✅',
           ),
       ],
     );

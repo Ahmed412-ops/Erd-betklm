@@ -78,9 +78,16 @@ class RoomPlayer {
   );
 }
 
+/// مراحل ادعاء الوقعة الصوتية (قرار أحمد 2026-12-23):
+/// تصويت الشهود بالأغلبية، ثم عرض النتيجة، ولو تعادل العملة
+/// بتلف على الشاشة كاملة وتحسم، وبعدها تتطبق النتيجة على الجيم.
+enum TrapClaimPhase { voting, result, coinFlip }
+
 /// ادعاء وقعة صوتية شغال: القرد الكامل بيقول إن لاعب نشط رد
-/// عليه بالمايك، وكل البشر الموجودين ما عدا اللي وقع والقرد
-/// لازم يشهدوا بالإجماع عشان الوقعة تتحسب (قرار أحمد 2026-12-17).
+/// عليه بالمايك، وباقي البشر الموجودين (ما عدا اللي وقع والقرد
+/// المدعي) بيصوّتوا، والأغلبية من الأصوات اللي اتصوّتت فعلًا
+/// تحسم. التعادل تحسمه عملة وشين ثابتين من غير اختيار:
+/// قرد يرجّع القرد يلعب، وموزة تفشّل الادعاء.
 class TrapClaim {
   const TrapClaim({
     required this.monkeyUid,
@@ -90,22 +97,54 @@ class TrapClaim {
     required this.createdMs,
     required this.expiresMs,
     required this.remainingMs,
+    this.phase = TrapClaimPhase.voting,
+    this.outcome,
+    this.phaseExpiresMs = 0,
+    this.coinResultMonkey,
   });
 
   final String monkeyUid;
   final String replierUid;
   final List<String> witnessUids;
 
-  /// uid الشاهد -> شهد بنعم ولا لا.
+  /// uid الشاهد -> صوّت بنعم ولا لا. العرض بيبين العدد بس،
+  /// من غير أسماء مين قال ايه.
   final Map<String, bool> votes;
   final int createdMs;
+
+  /// نهاية مهلة التصويت.
   final int expiresMs;
 
-  /// وقت الدور المتبقي لحظة الادعاء؛ المؤقت واقف أثناء الشهادة
-  /// وبيكمل من هنا لو الادعاء فشل.
+  /// وقت الدور المتبقي لحظة الادعاء؛ المؤقت واقف أثناء التصويت
+  /// والعرض والعملة، وبيكمل من هنا لو الادعاء فشل.
   final int remainingMs;
 
-  TrapClaim copyWith({Map<String, bool>? votes}) => TrapClaim(
+  final TrapClaimPhase phase;
+
+  /// نتيجة محسومة في مرحلة العرض: true الوقعة اتحسبت.
+  final bool? outcome;
+
+  /// نهاية المرحلة الحالية (عرض النتيجة/رمي العملة).
+  final int phaseExpiresMs;
+
+  /// وش العملة اللي هتقع عليه: true قرد وfalse موزة، متحدد مرة واحدة في حالة
+  /// الغرفة فكل الشاشات تشوف نفس النتيجة حتى بعد refresh.
+  final bool? coinResultMonkey;
+
+  int get yesCount => votes.values.where((v) => v).length;
+  int get noCount => votes.values.where((v) => !v).length;
+
+  /// النتيجة النهائية بعد العملة: وش القرد يعني القرد يرجع يلعب،
+  /// ووش الموزة يعني الادعاء فشل. مفيش اختيار للمدعي.
+  bool? get coinOutcome => coinResultMonkey;
+
+  TrapClaim copyWith({
+    Map<String, bool>? votes,
+    TrapClaimPhase? phase,
+    bool? outcome,
+    int? phaseExpiresMs,
+    bool? coinResultMonkey,
+  }) => TrapClaim(
     monkeyUid: monkeyUid,
     replierUid: replierUid,
     witnessUids: witnessUids,
@@ -113,6 +152,10 @@ class TrapClaim {
     createdMs: createdMs,
     expiresMs: expiresMs,
     remainingMs: remainingMs,
+    phase: phase ?? this.phase,
+    outcome: outcome ?? this.outcome,
+    phaseExpiresMs: phaseExpiresMs ?? this.phaseExpiresMs,
+    coinResultMonkey: coinResultMonkey ?? this.coinResultMonkey,
   );
 
   Map<String, dynamic> toJson() => {
@@ -123,6 +166,10 @@ class TrapClaim {
     'createdMs': createdMs,
     'expiresMs': expiresMs,
     'remainingMs': remainingMs,
+    'phase': phase.name,
+    'outcome': outcome,
+    'phaseExpiresMs': phaseExpiresMs,
+    'coinResultMonkey': coinResultMonkey,
   };
 
   factory TrapClaim.fromJson(Map<String, dynamic> json) => TrapClaim(
@@ -133,6 +180,18 @@ class TrapClaim {
     createdMs: (json['createdMs'] as num).toInt(),
     expiresMs: (json['expiresMs'] as num).toInt(),
     remainingMs: (json['remainingMs'] as num).toInt(),
+    // غرف/نسخ أقدم ما عندهاش الحقول دي: الادعاء يعتبر لسه بيتصوّت.
+    // مرحلة اختيار العملة من نسخة أقدم بتتقرأ كرمية عملة،
+    // ونتيجتها تتحدد مرة واحدة عند أول تقدّم للادعاء.
+    phase: json['phase'] == 'coinChoice'
+        ? TrapClaimPhase.coinFlip
+        : TrapClaimPhase.values.firstWhere(
+            (p) => p.name == json['phase'],
+            orElse: () => TrapClaimPhase.voting,
+          ),
+    outcome: json['outcome'] as bool?,
+    phaseExpiresMs: (json['phaseExpiresMs'] as num?)?.toInt() ?? 0,
+    coinResultMonkey: json['coinResultMonkey'] as bool?,
   );
 }
 
@@ -169,7 +228,7 @@ class RoomData {
   final int turnSeconds;
   final int createdMs;
 
-  /// ادعاء وقعة صوتية مستني شهادة الشهود، لو موجود.
+  /// ادعاء وقعة صوتية شغال (تصويت/نتيجة/عملة)، لو موجود.
   final TrapClaim? trapClaim;
 
   /// تهدئة بعد ادعاء فاشل عشان القرد ما يزعجش الشلة بادعاءات متكررة.
@@ -517,7 +576,7 @@ RoomData applyMove(
     throw RoomException('الجيم مش شغال');
   }
   if (room.trapClaim != null) {
-    throw RoomException('استنى شهادة الشهود على الوقعة الأول');
+    throw RoomException('استنى تصويت الشهود على الوقعة يخلص الأول');
   }
   if (expectedVersion != room.version) {
     throw RoomException('الحالة اتغيرت، حدّث وحاول تاني');
@@ -579,15 +638,23 @@ RoomData applyMove(
   );
 }
 
-/// مهلة شهادة الشهود على ادعاء الوقعة الصوتية.
+/// مهلة تصويت الشهود على ادعاء الوقعة الصوتية.
 const trapClaimSeconds = 15;
+
+/// مدة عرض نتيجة التصويت (نعم/لا) قبل ما الجيم يكمل.
+const trapResultShowMs = 3500;
+
+/// مدة مرحلة العملة كلها: لف حوالي 3.2 ثانية بتتباطأ ثم لحظة
+/// استقرار وعرض النتيجة قبل تطبيقها وكشف البورد.
+const trapCoinFlipMs = 4600;
 
 /// تهدئة القرد بعد ادعاء فاشل قبل ما يدّعي تاني.
 const trapCooldownMs = 30000;
 
 /// بدء ادعاء وقعة صوتية: القرد الكامل بيختار اللي رد عليه بالمايك،
-/// وكل البشر الموجودين ما عداه واللي وقع بيبقوا شهود. مؤقت الدور
-/// بيقف طول الشهادة. بيشتغل حتى لو فاضل اتنين نشطين (قرار أحمد)،
+/// وباقي البشر الموجودين ما عداه واللي وقع بيبقوا شهود بيصوّتوا
+/// بالأغلبية. مؤقت الدور بيقف طول التصويت والعرض والعملة.
+/// بيشتغل حتى لو فاضل اتنين نشطين (قرار أحمد)،
 /// بس لازم شاهد بشري واحد على الأقل وإلا الادعاء ما يتبعتش.
 RoomData startVoiceTrapClaim(
   RoomData room, {
@@ -634,7 +701,7 @@ RoomData startVoiceTrapClaim(
   ];
   if (witnesses.isEmpty) {
     throw RoomException(
-      'مفيش شهود بشر في الغرفة، الوقعة الصوتية محتاجة شهادة الكل',
+      'مفيش شهود بشر في الغرفة، الوقعة الصوتية محتاجة تصويت الشهود',
     );
   }
   final remaining = (room.deadlineMs - nowMs).clamp(0, 1 << 31);
@@ -663,35 +730,17 @@ RoomData _failTrapClaim(RoomData room, {required int nowMs}) {
   );
 }
 
-/// شهادة شاهد واحد. الوقعة تتحسب بإجماع كل الشهود بس؛ رفض واحد
-/// يفشل الادعاء فورًا والجيم يكمل من حيث وقف.
-RoomData voteVoiceTrap(
+/// تطبيق نتيجة محسومة على الجيم: نجاح الوقعة يرجّع القرد
+/// بنفس قواعد المحرك ودور جديد، وفشلها يكمل الدور من حيث وقف
+/// مع تهدئة قبل ادعاء تاني.
+RoomData _applyTrapOutcome(
   RoomData room, {
-  required String witnessUid,
-  required bool yes,
   required int nowMs,
+  required bool success,
   required CountryBank bank,
 }) {
-  final claim = room.trapClaim;
-  if (claim == null) throw RoomException('مفيش ادعاء وقعة شغال');
-  if (!claim.witnessUids.contains(witnessUid)) {
-    throw RoomException('انت مش من شهود الوقعة دي');
-  }
-  if (claim.votes.containsKey(witnessUid)) {
-    throw RoomException('شهدت خلاص');
-  }
-  if (nowMs > claim.expiresMs) {
-    return _failTrapClaim(room, nowMs: nowMs);
-  }
-  if (!yes) return _failTrapClaim(room, nowMs: nowMs);
-  final votes = {...claim.votes, witnessUid: true};
-  if (votes.length < claim.witnessUids.length) {
-    return room.copyWith(
-      trapClaim: claim.copyWith(votes: votes),
-      version: room.version + 1,
-    );
-  }
-  // إجماع: نفس نتيجة الرجوع الحالية بنفس المحرك.
+  if (!success) return _failTrapClaim(room, nowMs: nowMs);
+  final claim = room.trapClaim!;
   final engine = room.engine(bank);
   engine.monkeyTrap(
     monkeyId: room.indexOfUid(claim.monkeyUid),
@@ -708,12 +757,132 @@ RoomData voteVoiceTrap(
   );
 }
 
-/// انتهاء مهلة الشهادة من غير إجماع يفشل الادعاء. أي عضو يقدر
-/// يندهها بعد المهلة فالجيم ما يعلّقش لو شاهد انقطع.
-RoomData expireVoiceTrapClaim(RoomData room, {required int nowMs}) {
+/// حسم التصويت من الأصوات اللي اتصوّتت فعلًا: صفر أصوات يفشل،
+/// الأغلبية تحسم، والتعادل (صوت على الأقل لكل جهة) يدخل مرحلة
+/// العملة. النتيجة بتتعرض الأول قبل ما تتطبق على الجيم.
+RoomData _resolveTrapVotes(
+  RoomData room, {
+  required int nowMs,
+  Random? random,
+}) {
+  final claim = room.trapClaim!;
+  final yes = claim.yesCount;
+  final no = claim.noCount;
+  if (yes == no && yes > 0) {
+    // تعادل: العملة تحسم فورًا من غير اختيار للمدعي، ووشها
+    // بيتحدد هنا مرة واحدة جوه حالة الغرفة.
+    final rng = random ?? Random.secure();
+    return room.copyWith(
+      trapClaim: claim.copyWith(
+        phase: TrapClaimPhase.coinFlip,
+        phaseExpiresMs: nowMs + trapCoinFlipMs,
+        coinResultMonkey: rng.nextBool(),
+      ),
+      version: room.version + 1,
+    );
+  }
+  return room.copyWith(
+    trapClaim: claim.copyWith(
+      phase: TrapClaimPhase.result,
+      outcome: yes > no,
+      phaseExpiresMs: nowMs + trapResultShowMs,
+    ),
+    version: room.version + 1,
+  );
+}
+
+/// تصويت شاهد واحد. الأغلبية من الأصوات الفعلية تحسم (قرار
+/// أحمد 2026-12-23 بدل الإجماع): الساكت لحد انتهاء المهلة مش
+/// بيتحسب مع ولا ضد، ولو النتيجة اتحسمت حسابيًا قبل المهلة
+/// (الأصوات الباقية مستحيل تقلبها) بتخلص فورًا.
+RoomData voteVoiceTrap(
+  RoomData room, {
+  required String witnessUid,
+  required bool yes,
+  required int nowMs,
+  required CountryBank bank,
+  Random? random,
+}) {
   final claim = room.trapClaim;
-  if (claim == null || nowMs <= claim.expiresMs) return room;
-  return _failTrapClaim(room, nowMs: nowMs);
+  if (claim == null) throw RoomException('مفيش ادعاء وقعة شغال');
+  if (claim.phase != TrapClaimPhase.voting) {
+    throw RoomException('التصويت خلص خلاص');
+  }
+  if (!claim.witnessUids.contains(witnessUid)) {
+    throw RoomException('انت مش من شهود الوقعة دي');
+  }
+  if (claim.votes.containsKey(witnessUid)) {
+    throw RoomException('صوّتت خلاص');
+  }
+  if (nowMs > claim.expiresMs) {
+    // صوت متأخر بعد المهلة ما يتحسبش؛ الحسم بالأصوات اللي وصلت.
+    return _resolveTrapVotes(room, nowMs: nowMs, random: random);
+  }
+  final votes = {...claim.votes, witnessUid: yes};
+  final voted = claim.copyWith(votes: votes);
+  final remaining = claim.witnessUids.length - votes.length;
+  final decided =
+      remaining == 0 ||
+      voted.yesCount > voted.noCount + remaining ||
+      voted.noCount > voted.yesCount + remaining;
+  final next = room.copyWith(trapClaim: voted, version: room.version + 1);
+  return decided ? _resolveTrapVotes(next, nowMs: nowMs, random: random) : next;
+}
+
+/// ادعاء قديم من نسخة فيها مرحلة اختيار عملة وصل لمرحلة الرمية
+/// من غير نتيجة محسومة: الوش يتحدد هنا مرة واحدة وتبدأ الرمية.
+RoomData _settleLegacyCoin(
+  RoomData room, {
+  required int nowMs,
+  Random? random,
+}) {
+  final claim = room.trapClaim!;
+  final rng = random ?? Random.secure();
+  return room.copyWith(
+    trapClaim: claim.copyWith(
+      phaseExpiresMs: nowMs + trapCoinFlipMs,
+      coinResultMonkey: rng.nextBool(),
+    ),
+    version: room.version + 1,
+  );
+}
+
+/// تقدّم ادعاء الوقعة بعد انتهاء مهلة مرحلته الحالية. أي عضو
+/// يقدر يندهها فالجيم ما يعلّقش لو حد انقطع: انتهاء التصويت
+/// يحسم بالأصوات الفعلية (والتعادل يدخل العملة)،
+/// وانتهاء عرض النتيجة/رمية العملة يطبّق النتيجة على الجيم.
+RoomData expireVoiceTrapClaim(
+  RoomData room, {
+  required int nowMs,
+  required CountryBank bank,
+  Random? random,
+}) {
+  final claim = room.trapClaim;
+  if (claim == null) return room;
+  switch (claim.phase) {
+    case TrapClaimPhase.voting:
+      if (nowMs <= claim.expiresMs) return room;
+      return _resolveTrapVotes(room, nowMs: nowMs, random: random);
+    case TrapClaimPhase.result:
+      if (nowMs <= claim.phaseExpiresMs) return room;
+      return _applyTrapOutcome(
+        room,
+        nowMs: nowMs,
+        success: claim.outcome ?? false,
+        bank: bank,
+      );
+    case TrapClaimPhase.coinFlip:
+      if (claim.coinResultMonkey == null) {
+        return _settleLegacyCoin(room, nowMs: nowMs, random: random);
+      }
+      if (nowMs <= claim.phaseExpiresMs) return room;
+      return _applyTrapOutcome(
+        room,
+        nowMs: nowMs,
+        success: claim.coinOutcome ?? false,
+        bank: bank,
+      );
+  }
 }
 
 /// رجوع للوبي بعد نهاية الجيم عشان جيم تاني بنفس الشلة.

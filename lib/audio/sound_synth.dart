@@ -18,6 +18,7 @@ enum GameSound {
   win,
   join,
   ready,
+  coinFlip,
 }
 
 const int synthSampleRate = 22050;
@@ -266,6 +267,26 @@ Uint8List synthSound(GameSound sound, {int variant = 0}) {
       _Track(0.4)
         ..tone(_a5, 0, 0.35, 0.26)
         ..tone(_d6, 0.02, 0.35, 0.18),
+    // رمية عملة شاشة كاملة: رنين معدني مع كل نص لفة بيبطأ
+    // مع اللف، و«دينج» واضح لما العملة تقع وتستقر (~3.2 ث).
+    GameSound.coinFlip =>
+      _Track(3.7)
+        ..pluck(_d6, 0, 0.25, 0.32)
+        ..pluck(_a5, 0.10, 0.22, 0.30)
+        ..pluck(_d6, 0.22, 0.22, 0.30)
+        ..pluck(_a5, 0.36, 0.20, 0.28)
+        ..pluck(_d6, 0.52, 0.20, 0.27)
+        ..pluck(_a5, 0.70, 0.18, 0.25)
+        ..pluck(_d6, 0.92, 0.20, 0.25)
+        ..pluck(_a5, 1.18, 0.18, 0.23)
+        ..pluck(_d6, 1.50, 0.20, 0.23)
+        ..pluck(_a5, 1.90, 0.18, 0.21)
+        ..pluck(_d6, 2.38, 0.22, 0.21)
+        ..pluck(_a5, 2.82, 0.20, 0.19)
+        ..tone(_d6, 3.20, 0.45, 0.34)
+        ..tone(_a5, 3.22, 0.40, 0.20)
+        ..tek(3.20, 0.22)
+        ..dum(3.20, 0.35),
   };
   return track.toWav();
 }

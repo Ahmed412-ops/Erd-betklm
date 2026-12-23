@@ -16,6 +16,19 @@ class _ZeroRandom implements Random {
   bool nextBool() => false;
 }
 
+/// عشوائية بنتائج جاهزة بالترتيب لاختبارات العملة.
+class _QueueRandom implements Random {
+  _QueueRandom(this._bools);
+  final List<bool> _bools;
+  var _i = 0;
+  @override
+  int nextInt(int max) => 0;
+  @override
+  double nextDouble() => 0;
+  @override
+  bool nextBool() => _bools[_i++];
+}
+
 void main() {
   final bank = CountryBank(allCountries);
   const now = 1000000;
@@ -271,9 +284,14 @@ void main() {
     });
   });
 
-  group('الوقعة الصوتية وشهادة الكل', () {
-    /// host قرد كامل، وp2/p3/p4 نشطين (شهود الوقعة على p2: p3 وp4).
-    RoomData voiceMonkeyRoom({int replierQuarters = 0, int active = 3}) {
+  group('الوقعة الصوتية وتصويت الأغلبية والعملة', () {
+    /// host قرد كامل، وp2 اللي وقع، والباقي شهود.
+    /// [witnesses] عدد الشهود (p3..)، و[active] النشطين الكليين.
+    RoomData voiceMonkeyRoom({
+      int replierQuarters = 0,
+      int active = 3,
+      int witnesses = 2,
+    }) {
       var room = createRoom(
         code: 'V1',
         hostUid: 'host',
@@ -281,11 +299,18 @@ void main() {
         nowMs: now,
       );
       room = joinRoom(room, uid: 'p2', name: 'سارة', nowMs: now);
-      room = joinRoom(room, uid: 'p3', name: 'كريم', nowMs: now);
-      room = joinRoom(room, uid: 'p4', name: 'منى', nowMs: now);
-      for (final uid in ['p2', 'p3', 'p4']) {
-        room = setReady(room, uid: uid, ready: true);
+      for (var i = 0; i < witnesses; i++) {
+        room = joinRoom(
+          room,
+          uid: 'p${3 + i}',
+          name: 'شاهد${3 + i}',
+          nowMs: now,
+        );
       }
+      for (var i = 0; i < witnesses; i++) {
+        room = setReady(room, uid: 'p${3 + i}', ready: true);
+      }
+      room = setReady(room, uid: 'p2', ready: true);
       room = startGame(
         room,
         actorUid: 'host',
@@ -309,90 +334,251 @@ void main() {
       bank: bank,
     );
 
-    test('إجماع الشهود يرجع القرد واللي وقع يزيد ربع', () {
-      var room = claim(voiceMonkeyRoom());
-      expect(room.trapClaim!.witnessUids, ['p3', 'p4']);
-      // الحركات واقفة أثناء الشهادة.
+    RoomData vote(
+      RoomData room,
+      String uid,
+      bool yes, {
+      int at = now + 5000,
+      Random? random,
+    }) => voteVoiceTrap(
+      room,
+      witnessUid: uid,
+      yes: yes,
+      nowMs: at,
+      bank: bank,
+      random: random,
+    );
+
+    /// تطبيق النتيجة بعد انتهاء عرضها/رمية العملة.
+    RoomData settle(RoomData room, {Random? random}) {
+      final c = room.trapClaim!;
+      return expireVoiceTrapClaim(
+        room,
+        nowMs: c.phaseExpiresMs + 1,
+        bank: bank,
+        random: random,
+      );
+    }
+
+    test('أغلبية نعم تنجح رغم صوت لا، والنتيجة تتعرض قبل التطبيق', () {
+      var room = claim(voiceMonkeyRoom(witnesses: 3));
+      expect(room.trapClaim!.witnessUids, ['p3', 'p4', 'p5']);
+      // الحركات واقفة أثناء التصويت.
       expect(
         () => move(room, 'p2', const LetterMove('م')),
         throwsA(isA<RoomException>()),
       );
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p3',
-        yes: true,
-        nowMs: now + 5000,
-        bank: bank,
-      );
-      expect(room.trapClaim, isNotNull); // لسه مستني p4
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p4',
-        yes: true,
-        nowMs: now + 6000,
-        bank: bank,
-      );
+      room = vote(room, 'p3', true);
+      room = vote(room, 'p4', false, at: now + 6000);
+      expect(room.trapClaim!.phase, TrapClaimPhase.voting); // لسه p5 يحسم
+      room = vote(room, 'p5', true, at: now + 7000);
+      // النتيجة اتحسمت وبتتعرض (نعم 2 — لا 1) قبل ما تتطبق.
+      expect(room.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room.trapClaim!.outcome, isTrue);
+      expect(room.trapClaim!.yesCount, 2);
+      expect(room.trapClaim!.noCount, 1);
+      expect(room.engine(bank).players[0].quarters, 4); // لسه ما اتطبقتش
+      final appliedAt = room.trapClaim!.phaseExpiresMs + 1;
+      room = settle(room);
       expect(room.trapClaim, isNull);
       final engine = room.engine(bank);
       expect(engine.players[0].quarters, 3);
       expect(engine.players[1].quarters, 1);
       expect(engine.current.id, 0); // القرد الراجع يبدأ
-      expect(room.deadlineMs, now + 6000 + 10000);
+      expect(room.deadlineMs, appliedAt + 10000);
     });
 
-    test('رفض شاهد واحد يفشل الادعاء والمؤقت يكمل من حيث وقف', () {
-      var room = claim(voiceMonkeyRoom()); // اتبعت بعد 4 ثواني من الدور
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p3',
-        yes: false,
-        nowMs: now + 9000,
-        bank: bank,
-      );
+    test('أغلبية لا تفشل والمؤقت يكمل من حيث وقف مع تهدئة', () {
+      var room = claim(voiceMonkeyRoom(witnesses: 3)); // بعد 4 ثواني من الدور
+      room = vote(room, 'p3', false);
+      room = vote(room, 'p4', true, at: now + 6000);
+      room = vote(room, 'p5', false, at: now + 7000);
+      expect(room.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room.trapClaim!.outcome, isFalse);
+      final appliedAt = room.trapClaim!.phaseExpiresMs + 1;
+      room = settle(room);
       expect(room.trapClaim, isNull);
       expect(room.engine(bank).players[0].quarters, 4); // لسه قرد كامل
-      // كان فاضل 6 ثواني في الدور، بيكملوا من لحظة الفشل.
-      expect(room.deadlineMs, now + 9000 + 6000);
+      // كان فاضل 6 ثواني في الدور، بيكملوا من لحظة التطبيق.
+      expect(room.deadlineMs, appliedAt + 6000);
+      expect(room.trapCooldownMonkeyUid, 'host');
+      expect(room.trapCooldownUntilMs, appliedAt + trapCooldownMs);
     });
 
-    test('انتهاء مهلة الشهادة من غير إجماع يفشل الادعاء', () {
-      var room = claim(voiceMonkeyRoom());
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p3',
-        yes: true,
-        nowMs: now + 5000,
-        bank: bank,
-      );
-      // قبل المهلة مفيش حاجة تحصل.
-      final early = expireVoiceTrapClaim(room, nowMs: now + 10000);
-      expect(early.trapClaim, isNotNull);
+    test('سكوت شاهد ما يبوّظش أغلبية نعم', () {
+      var room = claim(voiceMonkeyRoom()); // شاهدين p3 وp4
+      room = vote(room, 'p3', true);
+      // p4 ساكت لحد انتهاء المهلة: مش بيتحسب ضد.
       room = expireVoiceTrapClaim(
         room,
         nowMs: now + 4000 + trapClaimSeconds * 1000 + 1,
+        bank: bank,
       );
+      expect(room.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room.trapClaim!.outcome, isTrue);
+      expect(room.trapClaim!.yesCount, 1);
+      expect(room.trapClaim!.noCount, 0);
+      room = settle(room);
+      expect(room.engine(bank).players[0].quarters, 3);
+      expect(room.engine(bank).players[1].quarters, 1);
+    });
+
+    test('صفر أصوات يفشل الادعاء', () {
+      var room = claim(voiceMonkeyRoom());
+      // قبل المهلة مفيش حاجة تحصل.
+      final early = expireVoiceTrapClaim(room, nowMs: now + 10000, bank: bank);
+      expect(early.trapClaim!.phase, TrapClaimPhase.voting);
+      room = expireVoiceTrapClaim(
+        room,
+        nowMs: now + 4000 + trapClaimSeconds * 1000 + 1,
+        bank: bank,
+      );
+      expect(room.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room.trapClaim!.outcome, isFalse);
+      room = settle(room);
       expect(room.trapClaim, isNull);
       expect(room.engine(bank).players[0].quarters, 4);
+    });
+
+    test('حسم مبكر لما الأصوات الباقية مستحيل تقلب النتيجة', () {
+      var room = claim(voiceMonkeyRoom(witnesses: 3));
+      room = vote(room, 'p3', true);
+      expect(room.trapClaim!.phase, TrapClaimPhase.voting);
+      room = vote(room, 'p4', true, at: now + 6000);
+      // 2 نعم ولسه صوت واحد: مستحيل تتقلب، تخلص فورًا.
+      expect(room.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room.trapClaim!.outcome, isTrue);
+
+      var room2 = claim(voiceMonkeyRoom(witnesses: 3));
+      room2 = vote(room2, 'p3', false);
+      room2 = vote(room2, 'p4', false, at: now + 6000);
+      expect(room2.trapClaim!.phase, TrapClaimPhase.result);
+      expect(room2.trapClaim!.outcome, isFalse);
+    });
+
+    test('تعادل يدخل العملة من غير اختيار ووش القرد يرجّع القرد', () {
+      var room = claim(voiceMonkeyRoom());
+      room = vote(room, 'p3', true);
+      // العملة وقعت قرد.
+      room = vote(
+        room,
+        'p4',
+        false,
+        at: now + 6000,
+        random: _QueueRandom([true]),
+      );
+      expect(room.trapClaim!.phase, TrapClaimPhase.coinFlip);
+      expect(room.trapClaim!.yesCount, 1);
+      expect(room.trapClaim!.noCount, 1);
+      expect(room.trapClaim!.phaseExpiresMs, now + 6000 + trapCoinFlipMs);
+      expect(room.trapClaim!.coinResultMonkey, isTrue);
+      expect(room.trapClaim!.coinOutcome, isTrue);
+      expect(room.engine(bank).players[0].quarters, 4); // لسه ما اتطبقتش
+      room = settle(room);
+      expect(room.trapClaim, isNull);
+      expect(room.engine(bank).players[0].quarters, 3);
+      expect(room.engine(bank).players[1].quarters, 1);
+    });
+
+    test('تعادل ووش الموزة يفشل الادعاء مع تهدئة', () {
+      var room = claim(voiceMonkeyRoom());
+      room = vote(room, 'p3', false);
+      // العملة وقعت موزة.
+      room = vote(
+        room,
+        'p4',
+        true,
+        at: now + 6000,
+        random: _QueueRandom([false]),
+      );
+      expect(room.trapClaim!.phase, TrapClaimPhase.coinFlip);
+      expect(room.trapClaim!.coinOutcome, isFalse);
+      final appliedAt = room.trapClaim!.phaseExpiresMs + 1;
+      room = settle(room);
+      expect(room.trapClaim, isNull);
+      expect(room.engine(bank).players[0].quarters, 4);
+      expect(room.deadlineMs, appliedAt + 6000); // الدور يكمل من حيث وقف
+      expect(room.trapCooldownUntilMs, appliedAt + trapCooldownMs);
+    });
+
+    test('نتيجة العملة ثابتة عند إعادة القراءة والتقدّم المتكرر', () {
+      var room = claim(voiceMonkeyRoom());
+      room = vote(room, 'p3', true);
+      room = vote(
+        room,
+        'p4',
+        false,
+        at: now + 6000,
+        random: _QueueRandom([false]),
+      );
+      // إعادة النداء قبل نهاية الرمية ما تغيّرش النتيجة.
+      final again = expireVoiceTrapClaim(
+        room,
+        nowMs: now + 6100,
+        bank: bank,
+        random: _QueueRandom([true]),
+      );
+      expect(identical(again, room), isTrue);
+      // ثابتة عند إعادة القراءة من JSON (refresh/دخول متأخر).
+      final restored = RoomData.fromJson(room.toJson());
+      expect(restored.trapClaim!.phase, TrapClaimPhase.coinFlip);
+      expect(restored.trapClaim!.coinResultMonkey, isFalse);
+      expect(restored.trapClaim!.coinOutcome, isFalse);
+      room = settle(restored);
+      expect(room.engine(bank).players[0].quarters, 4);
+    });
+
+    test('ادعاء قديم في مرحلة اختيار عملة يكمل كرمية محسومة مرة واحدة', () {
+      var room = claim(voiceMonkeyRoom());
+      room = vote(room, 'p3', true);
+      room = vote(
+        room,
+        'p4',
+        false,
+        at: now + 6000,
+        random: _QueueRandom([true]),
+      );
+      // محاكاة JSON من النسخة اللي فيها اختيار: مرحلة coinChoice
+      // وحقول اختيار، من غير نتيجة عملة.
+      final json = room.toJson();
+      final claimJson = (json['trapClaim'] as Map).cast<String, dynamic>()
+        ..['phase'] = 'coinChoice'
+        ..['coinChoiceMonkey'] = false
+        ..['coinChoiceRandom'] = false
+        ..remove('coinResultMonkey');
+      json['trapClaim'] = claimJson;
+      final restored = RoomData.fromJson(json);
+      expect(restored.trapClaim!.phase, TrapClaimPhase.coinFlip);
+      expect(restored.trapClaim!.coinResultMonkey, isNull);
+      final settledCoin = expireVoiceTrapClaim(
+        restored,
+        nowMs: now + 7000,
+        bank: bank,
+        random: _QueueRandom([true]),
+      );
+      expect(settledCoin.trapClaim!.coinResultMonkey, isTrue);
+      expect(
+        settledCoin.trapClaim!.phaseExpiresMs,
+        now + 7000 + trapCoinFlipMs,
+      );
+      // تقدّم متكرر ما يغيّرش الوش المحسوم.
+      final again = expireVoiceTrapClaim(
+        settledCoin,
+        nowMs: now + 7100,
+        bank: bank,
+        random: _QueueRandom([false]),
+      );
+      expect(identical(again, settledCoin), isTrue);
     });
 
     test('فاضل اتنين نشطين والشهود موجودين: الرجوع شغال أونلاين', () {
       var room = claim(voiceMonkeyRoom(active: 2));
       // الشهود: p3 النشط وp4 القرد الكامل التاني.
       expect(room.trapClaim!.witnessUids, ['p3', 'p4']);
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p3',
-        yes: true,
-        nowMs: now + 5000,
-        bank: bank,
-      );
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p4',
-        yes: true,
-        nowMs: now + 5000,
-        bank: bank,
-      );
+      room = vote(room, 'p3', true);
+      room = vote(room, 'p4', true, at: now + 6000);
+      expect(room.trapClaim!.outcome, isTrue);
+      room = settle(room);
       final engine = room.engine(bank);
       expect(engine.players[0].quarters, 3);
       expect(engine.players[1].quarters, 1);
@@ -400,15 +586,9 @@ void main() {
 
     test('تبديل الأماكن لو اللي وقع كان عنده 3 أرباع', () {
       var room = claim(voiceMonkeyRoom(replierQuarters: 3));
-      for (final witness in ['p3', 'p4']) {
-        room = voteVoiceTrap(
-          room,
-          witnessUid: witness,
-          yes: true,
-          nowMs: now + 5000,
-          bank: bank,
-        );
-      }
+      room = vote(room, 'p3', true);
+      room = vote(room, 'p4', true, at: now + 6000);
+      room = settle(room);
       final engine = room.engine(bank);
       expect(engine.players[0].quarters, 3);
       expect(engine.players[1].isFullMonkey, isTrue);
@@ -438,48 +618,47 @@ void main() {
       expect(() => claim(room), throwsA(isA<RoomException>()));
     });
 
-    test('ادعاء واحد في المرة وتهدئة بعد الفشل ومنع الشهادة المكررة', () {
+    test('ادعاء واحد في المرة وتهدئة بعد الفشل ومنع التصويت المكرر', () {
       var room = claim(voiceMonkeyRoom());
       expect(() => claim(room), throwsA(isA<RoomException>()));
       // اللي وقع والقرد مش شهود.
-      expect(
-        () => voteVoiceTrap(
-          room,
-          witnessUid: 'p2',
-          yes: true,
-          nowMs: now + 5000,
-          bank: bank,
-        ),
-        throwsA(isA<RoomException>()),
-      );
-      room = voteVoiceTrap(
+      expect(() => vote(room, 'p2', true), throwsA(isA<RoomException>()));
+      expect(() => vote(room, 'host', true), throwsA(isA<RoomException>()));
+      room = vote(room, 'p3', true);
+      expect(() => vote(room, 'p3', true), throwsA(isA<RoomException>()));
+      // تعادل -> عملة وقعت موزة: فشل.
+      room = vote(
         room,
-        witnessUid: 'p3',
-        yes: true,
-        nowMs: now + 5000,
-        bank: bank,
+        'p4',
+        false,
+        at: now + 6000,
+        random: _QueueRandom([false]),
       );
-      expect(
-        () => voteVoiceTrap(
-          room,
-          witnessUid: 'p3',
-          yes: true,
-          nowMs: now + 5000,
-          bank: bank,
-        ),
-        throwsA(isA<RoomException>()),
-      );
-      room = voteVoiceTrap(
-        room,
-        witnessUid: 'p4',
-        yes: false,
-        nowMs: now + 6000,
-        bank: bank,
-      );
+      final appliedAt = room.trapClaim!.phaseExpiresMs + 1;
+      room = settle(room);
       // تهدئة: ما يقدرش يدّعي على طول بعد الفشل.
-      expect(() => claim(room, at: now + 7000), throwsA(isA<RoomException>()));
-      final later = claim(room, at: now + 6000 + trapCooldownMs + 1);
+      expect(
+        () => claim(room, at: appliedAt + 1000),
+        throwsA(isA<RoomException>()),
+      );
+      final later = claim(room, at: appliedAt + trapCooldownMs + 1);
       expect(later.trapClaim, isNotNull);
+    });
+
+    test('ادعاء من نسخة أقدم من غير حقول المراحل ما يكسرش', () {
+      var room = claim(voiceMonkeyRoom());
+      room = vote(room, 'p3', true);
+      final json = room.toJson();
+      final claimJson = (json['trapClaim'] as Map).cast<String, dynamic>()
+        ..remove('phase')
+        ..remove('outcome')
+        ..remove('phaseExpiresMs')
+        ..remove('coinResultMonkey');
+      json['trapClaim'] = claimJson;
+      final restored = RoomData.fromJson(json);
+      expect(restored.trapClaim!.phase, TrapClaimPhase.voting);
+      expect(restored.trapClaim!.yesCount, 1);
+      expect(restored.trapClaim!.witnessUids, ['p3', 'p4']);
     });
 
     test('حالة الادعاء بتتسلسل وترجع زي ما هي', () {
@@ -487,6 +666,7 @@ void main() {
       final restored = RoomData.fromJson(room.toJson());
       expect(restored.trapClaim!.monkeyUid, 'host');
       expect(restored.trapClaim!.witnessUids, ['p3', 'p4']);
+      expect(restored.trapClaim!.phase, TrapClaimPhase.voting);
     });
   });
 }
