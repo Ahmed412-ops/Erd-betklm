@@ -38,8 +38,10 @@ class ChannelAudioBackend implements AudioBackend {
   Future<void> stopMusic() => _call('stopMusic');
 }
 
-/// مدير صوت اللعبة: موسيقى خلفية + مؤثرات، مع توطية الموسيقى
-/// أثناء مكالمة الصوت الأونلاين عشان ما تزعجش المايك والكلام.
+/// مدير صوت اللعبة: موسيقى خلفية هادية للمحلي والقوائم + مؤثرات.
+/// أونلاين الموسيقى مقفولة تمامًا طول ما اللاعب جوه غرفة (قرار
+/// أحمد 2026-12-23: المايك مفتوح والكلام هو الأساس)، والمؤثرات
+/// بتفضل بمستوى أوطى عشان ما تزحمش الصوت ولا تعمل صدى.
 class GameAudio {
   GameAudio({AudioBackend? backend})
     : _backend = backend ?? ChannelAudioBackend();
@@ -51,16 +53,21 @@ class GameAudio {
 
   bool musicOn = true;
   bool sfxOn = true;
-  bool _ducked = false;
+  bool _inOnlineRoom = false;
   bool _musicPlaying = false;
 
-  static const double musicVolume = 0.32;
-  static const double duckedVolume = 0.07;
+  /// مستوى الموسيقى المحلية: واطي عمدًا (كانت 0.32 واشتكى اللاعبون
+  /// إنها مزعجة)، خلفية خفيفة مش عرض.
+  static const double musicVolume = 0.15;
   static const double sfxVolume = 0.9;
 
-  double get _effectiveMusicVolume => _ducked ? duckedVolume : musicVolume;
+  /// مؤثرات أونلاين أوطى عشان المايك المفتوح.
+  static const double onlineSfxVolume = 0.45;
+
   bool get musicPlaying => _musicPlaying;
-  bool get ducked => _ducked;
+  bool get inOnlineRoom => _inOnlineRoom;
+  double get _effectiveSfxVolume =>
+      _inOnlineRoom ? onlineSfxVolume : sfxVolume;
 
   Uint8List _bytes(GameSound sound, int variant) {
     final key = '${sound.name}_$variant';
@@ -72,15 +79,17 @@ class GameAudio {
     _backend.playSfx(
       '${sound.name}_$variant',
       _bytes(sound, variant),
-      sfxVolume,
+      _effectiveSfxVolume,
     );
   }
 
   Future<void> startMusic() async {
-    if (!musicOn || _musicPlaying) return;
+    // أونلاين مفيش موسيقى نهائيًا، حتى لو الإعدادات مفتوحة
+    // أو التطبيق رجع من الخلفية واحنا جوه غرفة.
+    if (!musicOn || _inOnlineRoom || _musicPlaying) return;
     _musicPlaying = true;
     final wav = _cache.putIfAbsent('music_loop', synthMusicLoop);
-    await _backend.startMusic(wav, _effectiveMusicVolume);
+    await _backend.startMusic(wav, musicVolume);
   }
 
   Future<void> stopMusic() async {
@@ -89,11 +98,17 @@ class GameAudio {
     await _backend.stopMusic();
   }
 
-  /// مكالمة صوت شغالة: الموسيقى تتوطى جدًا، وترجع بعدها.
-  void setDucked(bool ducked) {
-    if (_ducked == ducked) return;
-    _ducked = ducked;
-    if (_musicPlaying) _backend.setMusicVolume(_effectiveMusicVolume);
+  /// دخول/خروج غرفة أونلاين: الدخول يقفل الموسيقى فورًا
+  /// (من اللوبي، أنضف من انتظار بدء الجيم والمكالمة)،
+  /// والخروج يرجّعها لو إعداد الموسيقى مفتوح.
+  void setInOnlineRoom(bool inRoom) {
+    if (_inOnlineRoom == inRoom) return;
+    _inOnlineRoom = inRoom;
+    if (inRoom) {
+      stopMusic();
+    } else {
+      startMusic();
+    }
   }
 
   void applySettings({required bool music, required bool sfx}) {

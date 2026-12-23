@@ -243,13 +243,11 @@ class _RoomScreenState extends State<RoomScreen> {
   void initState() {
     super.initState();
     _fx = FeedbackFx(widget.settings);
+    // أونلاين من غير موسيقى خالص من دخول الغرفة (قرار أحمد
+    // 2026-12-23): المايك مفتوح والكلام هو الأساس.
+    GameAudio.instance.setInOnlineRoom(true);
     _voice = VoiceRoom(service: widget.service, code: widget.code, myUid: _uid);
     _voice.state.addListener(() {
-      final status = _voice.state.value.status;
-      // الموسيقى تتوطى طول ما مكالمة الصوت شغالة.
-      GameAudio.instance.setDucked(
-        status == VoiceStatus.on || status == VoiceStatus.listenOnly,
-      );
       if (mounted) setState(() {});
     });
     WidgetsBinding.instance.addPostFrameCallback((_) => _promptVoice());
@@ -269,7 +267,8 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
-    GameAudio.instance.setDucked(false);
+    // الخروج من الغرفة يرجّع الموسيقى المحلية لو مفتوحة في الإعدادات.
+    GameAudio.instance.setInOnlineRoom(false);
     _voice.dispose();
     _heartbeat?.cancel();
     _ticker?.cancel();
@@ -383,7 +382,8 @@ class _RoomScreenState extends State<RoomScreen> {
         Future.delayed(Duration(milliseconds: settleMs.clamp(0, 10000)), () {
           if (!mounted) return;
           if (claim.coinOutcome ?? false) {
-            _fx.ready();
+            // العملة جابت قرد: ضحكة قرد صغيرة مع الاستقرار.
+            _fx.monkeyLaugh();
           } else {
             _fx.challengeFail();
           }

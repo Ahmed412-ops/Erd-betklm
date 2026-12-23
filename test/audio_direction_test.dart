@@ -13,13 +13,16 @@ import 'package:material_ui/material_ui.dart';
 
 class FakeBackend implements AudioBackend {
   final List<String> sfx = [];
+  final List<double> sfxVolumes = [];
   final List<double> musicVolumes = [];
   int musicStarts = 0;
   int musicStops = 0;
 
   @override
-  Future<void> playSfx(String name, Uint8List wav, double volume) async =>
-      sfx.add(name);
+  Future<void> playSfx(String name, Uint8List wav, double volume) async {
+    sfx.add(name);
+    sfxVolumes.add(volume);
+  }
 
   @override
   Future<void> startMusic(Uint8List wav, double volume) async {
@@ -41,11 +44,20 @@ bool isWav(Uint8List bytes) =>
 
 void main() {
   group('توليف الصوت', () {
-    test('الموسيقى لوب WAV سليم 8 ثواني', () {
+    test('الموسيقى لوب WAV سليم 16 ثانية هادية', () {
       final wav = synthMusicLoop();
       expect(isWav(wav), isTrue);
       final seconds = (wav.length - 44) / 2 / synthSampleRate;
-      expect(seconds, closeTo(8, 0.01));
+      expect(seconds, closeTo(16, 0.01));
+      // ذروة الموسيقى واطية عمدًا: خلفية مش إزعاج.
+      var peak = 0;
+      for (var i = 44; i + 1 < wav.length; i += 2) {
+        final v = wav[i] | (wav[i + 1] << 8);
+        final signed = v > 32767 ? v - 65536 : v;
+        if (signed.abs() > peak) peak = signed.abs();
+      }
+      expect(peak, lessThan(9000));
+      expect(peak, greaterThan(1000));
     });
 
     test('كل مؤثر حدث بيطلع WAV غير صامت', () {
@@ -64,7 +76,7 @@ void main() {
   });
 
   group('مدير الصوت', () {
-    test('المؤثرات والموسيقى والتوطية حسب الإعدادات', () async {
+    test('المؤثرات والموسيقى حسب الإعدادات، والأونلاين من غير موسيقى', () async {
       final backend = FakeBackend();
       final audio = GameAudio(backend: backend);
       audio.play(GameSound.letter, variant: 2);
@@ -76,14 +88,29 @@ void main() {
       audio.play(GameSound.win);
       expect(backend.sfx.length, 1, reason: 'المؤثرات مقفولة');
 
-      audio.setDucked(true);
-      expect(backend.musicVolumes.last, GameAudio.duckedVolume);
-      audio.setDucked(false);
       expect(backend.musicVolumes.last, GameAudio.musicVolume);
+
+      // دخول غرفة أونلاين يقفل الموسيقى فورًا، والمؤثرات أوطى.
+      audio.setInOnlineRoom(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(audio.musicPlaying, isFalse);
+      expect(backend.musicStops, 1);
+      audio.applySettings(music: true, sfx: true);
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.musicStarts, 1, reason: 'مفيش موسيقى أونلاين');
+      audio.play(GameSound.monkeyLaugh);
+      expect(backend.sfxVolumes.last, GameAudio.onlineSfxVolume);
+
+      // الخروج من الغرفة يرجّع الموسيقى لو مفتوحة في الإعدادات.
+      audio.setInOnlineRoom(false);
+      await Future<void>.delayed(Duration.zero);
+      expect(backend.musicStarts, 2);
+      audio.play(GameSound.letter);
+      expect(backend.sfxVolumes.last, GameAudio.sfxVolume);
 
       audio.applySettings(music: false, sfx: true);
       await Future<void>.delayed(Duration.zero);
-      expect(backend.musicStops, 1);
+      expect(backend.musicStops, 2);
     });
   });
 

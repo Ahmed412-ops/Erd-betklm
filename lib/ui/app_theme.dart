@@ -161,6 +161,8 @@ class FeedbackFx {
       _play(GameSound.challengeFail, haptic: _Haptic.heavyImpact);
   void timeout() => _play(GameSound.timeout, haptic: _Haptic.heavyImpact);
   void fullMonkey() => _play(GameSound.fullMonkey, haptic: _Haptic.vibrate);
+  void monkeyLaugh() =>
+      _play(GameSound.monkeyLaugh, haptic: _Haptic.vibrate);
   void trap() => _play(GameSound.trap, haptic: _Haptic.vibrate);
   void win() => _play(GameSound.win, haptic: _Haptic.vibrate);
   void coinFlip() => _play(GameSound.coinFlip, haptic: _Haptic.mediumImpact);

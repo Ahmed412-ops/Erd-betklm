@@ -14,6 +14,7 @@ enum GameSound {
   challengeFail,
   timeout,
   fullMonkey,
+  monkeyLaugh,
   trap,
   win,
   join,
@@ -112,6 +113,38 @@ class _Track {
     }
   }
 
+  /// مقطع صوت قرد واحد («أو»/«آه»): تردد بيطلع وينزل بسرعة،
+  /// توافقيات غنية مع اهتزاز سريع (تريمولو) ونَفَس خفيف،
+  /// فبيتسمع كثرثرة قرد مش صفارة ناعمة. توليف برمجي بالكامل
+  /// من غير أي عيّنة خارجية.
+  void monkeySyllable(double start, double dur, double base, double amp) {
+    final from = (start * synthSampleRate).round();
+    final count = (dur * synthSampleRate).round();
+    var phase = 0.0;
+    var breath = 0.0;
+    for (var i = 0; i < count; i++) {
+      final frac = i / count;
+      // منحنى التردد: طلوع سريع وبعدين نزول، زي نداء القرد.
+      final bend = frac < 0.35
+          ? 1.0 + 0.55 * (frac / 0.35)
+          : 1.55 - 0.75 * ((frac - 0.35) / 0.65);
+      final freq = base * bend;
+      phase += 2 * pi * freq / synthSampleRate;
+      final env = pow(sin(pi * frac), 0.7).toDouble();
+      final tremolo = 0.78 + 0.22 * sin(2 * pi * 28 * i / synthSampleRate);
+      breath += 0.18 * ((_noise.nextDouble() * 2 - 1) - breath);
+      final voice =
+          sin(phase) +
+          0.55 * sin(2 * phase) +
+          0.34 * sin(3 * phase) +
+          0.16 * sin(4 * phase);
+      _add(
+        from + i,
+        amp * env * tremolo * (voice / 2.05 + 0.10 * breath),
+      );
+    }
+  }
+
   /// «دم» الدربكة: ضربة واطية.
   void dum(double start, double amp) {
     final from = (start * synthSampleRate).round();
@@ -167,36 +200,46 @@ class _Track {
   }
 }
 
-/// موسيقى خلفية مرحة بتلف: لحن حجاز على عود، باص، ودربكة وحدة.
-/// 4 موازير × ثانيتين = لوب 8 ثواني بمستوى واطي.
+/// موسيقى خلفية هادية للمحلي والقوائم بس (الأونلاين من غير
+/// موسيقى خالص): عود حجاز متباعد على لوب 16 ثانية، من غير
+/// دربكة مستمرة — «دم» واطية خفيفة أول كل مازورتين بس —
+/// فما تبقاش زنّ متكرر. مستوى واطي عمدًا بعد شكوى اللاعبين
+/// إن النسخة القديمة (8 ثواني + دربكة طول الوقت) مزعجة.
 Uint8List synthMusicLoop() {
   const bar = 2.0;
-  final track = _Track(bar * 4);
-  // لحن كل مازورة 8 نغمات (كروشات)، صفر = سكوت.
+  final track = _Track(bar * 8);
+  // لحن متباعد: نغمتين-تلاتة في المازورة وسكوت بينهم، صفر = سكوت.
+  // آخر مازورتين بيردوا على الأولانيين عشان اللوب ما يتعرفش بسرعة.
   const melody = <List<double>>[
-    [_d5, 0, _eb5, _fs5, _a5, _fs5, _eb5, _d5],
-    [_c5, 0, _bb4, _a4, _g4, _a4, _bb4, 0],
-    [_d5, 0, _eb5, _fs5, _g4 * 2, _fs5, _eb5, _d5],
-    [_a4, _bb4, _c5, _bb4, _a4, 0, _fs4, _eb4],
+    [_d5, 0, 0, _eb5, 0, 0, _fs5, 0],
+    [0, 0, _a4, 0, _bb4, 0, 0, 0],
+    [_c5, 0, 0, 0, _bb4, 0, _a4, 0],
+    [0, 0, _g4, 0, 0, 0, _fs4, 0],
+    [_d5, 0, 0, _fs5, 0, 0, _eb5, 0],
+    [0, 0, _d5, 0, 0, _c5, 0, 0],
+    [_bb4, 0, 0, _a4, 0, 0, _g4, 0],
+    [0, 0, _fs4, 0, _eb4, 0, 0, 0],
   ];
-  const bassRoots = [_d4 / 2, _g4 / 2, _d4 / 2, _a4 / 2];
-  for (var b = 0; b < 4; b++) {
+  const bassRoots = [
+    _d4 / 2,
+    _g4 / 2,
+    _d4 / 2,
+    _a4 / 2,
+    _d4 / 2,
+    _g4 / 2,
+    _a4 / 2,
+    _d4 / 2,
+  ];
+  for (var b = 0; b < 8; b++) {
     final t0 = b * bar;
     for (var i = 0; i < 8; i++) {
       final note = melody[b][i];
-      if (note > 0) track.pluck(note, t0 + i * 0.25, 0.42, 0.20);
-      // زخرفة خفيفة تحت اللحن في آخر كل مازورة.
-      if (i == 6) track.pluck(_a4, t0 + i * 0.25 + 0.125, 0.25, 0.07);
+      if (note > 0) track.pluck(note, t0 + i * 0.25, 0.85, 0.11);
     }
-    track.tone(bassRoots[b], t0, 0.9, 0.16);
-    track.tone(bassRoots[b] * 1.5, t0 + 1.0, 0.9, 0.12);
-    // إيقاع وحدة: دم تك تك دم تك
-    track.dum(t0, 0.50);
-    track.tek(t0 + 0.5, 0.20);
-    track.tek(t0 + 0.75, 0.14);
-    track.dum(t0 + 1.0, 0.42);
-    track.tek(t0 + 1.5, 0.20);
-    track.tek(t0 + 1.75, 0.12, dur: 0.09);
+    // باص ناعم مرة واحدة في المازورة، واطي.
+    track.tone(bassRoots[b], t0, 1.6, 0.07);
+    // نبضة واطية جدًا أول كل مازورتين بدل الدربكة المستمرة.
+    if (b.isEven) track.dum(t0, 0.13);
   }
   return track.toWav();
 }
@@ -251,13 +294,19 @@ Uint8List synthSound(GameSound sound, {int variant = 0}) {
         ..dum(0.42, 0.55)
         ..sweep(500, 220, 0.42, 0.26, 0.26),
     GameSound.fullMonkey => _monkeyChatter(),
+    GameSound.monkeyLaugh => _monkeyLaugh(),
+    // وقعة ناجحة والقرد رجع: طلعة فرحة وبعدها ضحكة قرد.
     GameSound.trap =>
-      _Track(0.85)
-        ..sweep(500, 1500, 0, 0.3, 0.3)
-        ..pluck(_d5, 0.28, 0.3, 0.4)
-        ..pluck(_fs5, 0.4, 0.3, 0.4)
-        ..pluck(_a5, 0.52, 0.38, 0.44)
-        ..dum(0.52, 0.45),
+      _Track(1.35)
+        ..sweep(500, 1500, 0, 0.3, 0.26)
+        ..pluck(_d5, 0.28, 0.3, 0.36)
+        ..pluck(_fs5, 0.4, 0.3, 0.36)
+        ..pluck(_a5, 0.52, 0.38, 0.4)
+        ..dum(0.52, 0.4)
+        ..monkeySyllable(0.72, 0.13, 760, 0.34)
+        ..monkeySyllable(0.87, 0.13, 880, 0.36)
+        ..monkeySyllable(1.02, 0.15, 820, 0.34)
+        ..monkeySyllable(1.18, 0.16, 680, 0.3),
     GameSound.win => _winFanfare(),
     GameSound.join =>
       _Track(0.35)
@@ -291,18 +340,32 @@ Uint8List synthSound(GameSound sound, {int variant = 0}) {
   return track.toWav();
 }
 
+/// بقى قرد كامل: ثرثرة «أو أو آه آه» نازلة وبعدها غمغمة واطية.
 _Track _monkeyChatter() {
-  final track = _Track(0.9);
-  for (var i = 0; i < 4; i++) {
-    track.sweep(950 + i * 90, 1500 + i * 60, i * 0.16, 0.13, 0.30);
-  }
-  track.sweep(800, 350, 0.66, 0.24, 0.3);
-  track.dum(0.66, 0.4);
+  final track = _Track(1.1);
+  track.monkeySyllable(0, 0.14, 720, 0.36);
+  track.monkeySyllable(0.15, 0.14, 800, 0.38);
+  track.monkeySyllable(0.3, 0.16, 980, 0.4);
+  track.monkeySyllable(0.48, 0.16, 900, 0.38);
+  track.monkeySyllable(0.66, 0.2, 620, 0.34);
+  track.monkeySyllable(0.88, 0.22, 420, 0.3);
+  track.dum(0.88, 0.32);
+  return track;
+}
+
+/// ضحكة قرد قصيرة فرحانة (عملة جابت قرد / لحظات الرجوع).
+_Track _monkeyLaugh() {
+  final track = _Track(0.75);
+  track.monkeySyllable(0, 0.12, 820, 0.34);
+  track.monkeySyllable(0.13, 0.12, 940, 0.36);
+  track.monkeySyllable(0.26, 0.13, 880, 0.36);
+  track.monkeySyllable(0.41, 0.14, 760, 0.33);
+  track.monkeySyllable(0.57, 0.17, 640, 0.3);
   return track;
 }
 
 _Track _winFanfare() {
-  final track = _Track(1.5);
+  final track = _Track(2.1);
   const notes = [_d5, _fs5, _a5, _d6, _a5, _d6];
   for (var i = 0; i < notes.length; i++) {
     track.pluck(notes[i], i * 0.16, 0.5, 0.42);
@@ -316,5 +379,11 @@ _Track _winFanfare() {
   track.pluck(_d5, 1.0, 0.5, 0.35);
   track.pluck(_fs5, 1.0, 0.5, 0.3);
   track.pluck(_a5, 1.0, 0.5, 0.3);
+  // ضحكة القرد فوق آخر الفانفار: بصمة الفوز.
+  track.monkeySyllable(1.25, 0.13, 840, 0.32);
+  track.monkeySyllable(1.4, 0.13, 960, 0.34);
+  track.monkeySyllable(1.55, 0.14, 900, 0.34);
+  track.monkeySyllable(1.72, 0.16, 760, 0.32);
+  track.monkeySyllable(1.9, 0.18, 640, 0.28);
   return track;
 }
