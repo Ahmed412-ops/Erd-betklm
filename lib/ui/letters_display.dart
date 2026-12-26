@@ -28,7 +28,11 @@ class LettersDisplay extends StatelessWidget {
       return Text(
         'ابدأ دولة بحرف...',
         textAlign: TextAlign.center,
-        style: TextStyle(fontSize: big ? 26 : 22, color: Colors.black45),
+        style: TextStyle(
+          fontSize: big ? 26 : 22,
+          color: AppColors.inkSoft,
+          fontWeight: FontWeight.w900,
+        ),
       );
     }
     final chars = letters.split('');
@@ -69,17 +73,27 @@ class LettersDisplay extends StatelessWidget {
                   alignment: Alignment.center,
                   decoration: BoxDecoration(
                     color: i == count - 1
-                        ? AppColors.orange
-                        : AppColors.tealDark,
+                        ? AppColors.mustard
+                        : AppColors.creamCard,
                     borderRadius: BorderRadius.circular(radius),
+                    border: Border.all(
+                      color: AppColors.ink,
+                      width: tileWidth > 26 ? 3 : 2,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.ink,
+                        offset: Offset(0, tileWidth > 26 ? 4 : 2),
+                      ),
+                    ],
                   ),
                   child: Text(
                     chars[i],
                     maxLines: 1,
                     style: TextStyle(
-                      color: AppColors.cream,
+                      color: AppColors.ink,
                       fontSize: fontSize,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w900,
                       height: 1,
                     ),
                   ),

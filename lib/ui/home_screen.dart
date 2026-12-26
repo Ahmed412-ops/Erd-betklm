@@ -21,37 +21,78 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.fromLTRB(24, 18, 24, 24),
           child: Column(
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(28),
-                child: Image.memory(
-                  base64Decode(logoBase64),
-                  width: 240,
-                  height: 240,
-                  fit: BoxFit.cover,
+              Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: IconButton(
+                  tooltip: 'الإعدادات',
+                  style: IconButton.styleFrom(
+                    backgroundColor: AppColors.creamCard,
+                    side: const BorderSide(color: AppColors.ink, width: 2.5),
+                  ),
+                  onPressed: () {
+                    FeedbackFx(settings).button();
+                    Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => SettingsScreen(settings: settings),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.settings, color: AppColors.ink),
                 ),
               ),
-              const SizedBox(height: 16),
-              Text(
+              // اللوجو الأصلي جوه الدايرة الصفرا بتاعة الديزاين.
+              Container(
+                width: 216,
+                height: 216,
+                decoration: BoxDecoration(
+                  color: AppColors.mustard,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.ink, width: 4),
+                  boxShadow: const [
+                    BoxShadow(color: AppColors.ink, offset: Offset(0, 6)),
+                  ],
+                ),
+                padding: const EdgeInsets.all(14),
+                child: ClipOval(
+                  child: Image.memory(
+                    base64Decode(logoBase64),
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Text(
                 'القرد بيتكلم',
-                style: Theme.of(context).textTheme.displaySmall?.copyWith(
-                  fontWeight: FontWeight.bold,
-                  color: AppColors.tealDark,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 52,
+                  fontWeight: FontWeight.w900,
+                  color: AppColors.ink,
+                  height: 1.1,
                 ),
               ),
               const SizedBox(height: 8),
               const Text(
-                'زوّد حرف، راوغ، واقفل اسم دولة على اللي بعدك... '
-                'وخلي بالك، القرد اللي بيطلع بره ممكن يوقّعك ويرجع مكانك!',
+                'لعبة كلمات الشلة — على موبايل واحد',
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 16),
+                style: TextStyle(
+                  fontSize: 19,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.inkSoft,
+                ),
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 14),
+              const BananaRow(),
+              const SizedBox(height: 26),
               SizedBox(
                 width: double.infinity,
-                child: FilledButton.icon(
+                child: ChunkyButton(
+                  label: 'العب مع الشلة',
+                  icon: Icons.groups,
+                  fontSize: 23,
                   onPressed: () {
                     FeedbackFx(settings).button();
                     Navigator.of(context).push(
@@ -60,14 +101,17 @@ class HomeScreen extends StatelessWidget {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.groups),
-                  label: const Text('العب محلي — نفس الموبايل وبوتات'),
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
-                child: OutlinedButton.icon(
+                child: ChunkyButton(
+                  label: 'غرفة أونلاين',
+                  icon: Icons.public,
+                  background: AppColors.creamCard,
+                  foreground: AppColors.ink,
+                  fontSize: 21,
                   onPressed: () {
                     FeedbackFx(settings).button();
                     Navigator.of(context).push(
@@ -79,42 +123,37 @@ class HomeScreen extends StatelessWidget {
                       ),
                     );
                   },
-                  icon: const Icon(Icons.public),
-                  label: const Text('العب أونلاين — غرف خاصة'),
                 ),
               ),
-              const SizedBox(height: 12),
-              Row(
+              const SizedBox(height: 18),
+              TextButton.icon(
+                onPressed: () {
+                  FeedbackFx(settings).button();
+                  Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => const RulesScreen()),
+                  );
+                },
+                icon: const Icon(Icons.menu_book, color: AppColors.ink),
+                label: const Text(
+                  'إزاي تلعب؟',
+                  style: TextStyle(
+                    color: AppColors.ink,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                    decoration: TextDecoration.underline,
+                    decorationThickness: 2,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 22),
+              const Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 10,
+                runSpacing: 10,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        FeedbackFx(settings).button();
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const RulesScreen(),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.menu_book),
-                      label: const Text('القواعد'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () {
-                        FeedbackFx(settings).button();
-                        Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => SettingsScreen(settings: settings),
-                          ),
-                        );
-                      },
-                      icon: const Icon(Icons.settings),
-                      label: const Text('الإعدادات'),
-                    ),
-                  ),
+                  DesignChip(label: '٣ لـ ٨ لاعيبة', icon: Icons.groups),
+                  DesignChip(label: 'بوت يلعب معاك', icon: Icons.smart_toy),
+                  DesignChip(label: 'من غير نت', icon: Icons.wifi_off),
                 ],
               ),
             ],
@@ -207,7 +246,7 @@ class SettingsScreen extends StatelessWidget {
                 for (final seconds in turnSecondOptions)
                   ChoiceChip(
                     label: Text(
-                      seconds == 60 ? 'دقيقة كاملة' : '$seconds ثانية',
+                      seconds == 60 ? 'دقيقة كاملة' : '${arNum(seconds)} ثانية',
                     ),
                     selected: settings.turnSeconds == seconds,
                     onSelected: (_) {
@@ -220,7 +259,9 @@ class SettingsScreen extends StatelessWidget {
             const SizedBox(height: 16),
             SwitchListTile(
               title: const Text('الموسيقى الخلفية'),
-              subtitle: const Text('بتتوطى لوحدها أثناء مكالمة الأونلاين'),
+              subtitle: const Text(
+                'محلي بس — الأونلاين من غير موسيقى عشان المايك',
+              ),
               value: settings.music,
               onChanged: settings.setMusic,
             ),
@@ -240,8 +281,8 @@ class SettingsScreen extends StatelessWidget {
             const Padding(
               padding: EdgeInsets.all(16),
               child: Text(
-                'وقت الرد على تحدي «أشك» ثابت 15 ثانية.',
-                style: TextStyle(color: Colors.black54),
+                'وقت الرد على تحدي «أشك» ثابت ١٥ ثانية.',
+                style: TextStyle(color: AppColors.inkSoft),
               ),
             ),
           ],

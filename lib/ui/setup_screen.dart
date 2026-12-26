@@ -34,7 +34,7 @@ class _SetupScreenState extends State<SetupScreen> {
     _PlayerDraft(TextEditingController(text: 'أنت')),
     _PlayerDraft(TextEditingController(text: 'قرد ذكي'), isBot: true),
     _PlayerDraft(TextEditingController(text: 'موزة'), isBot: true),
-    _PlayerDraft(TextEditingController(text: 'لاعب 4')),
+    _PlayerDraft(TextEditingController(text: 'لاعب ٤')),
   ];
 
   @override
@@ -49,7 +49,9 @@ class _SetupScreenState extends State<SetupScreen> {
     if (_players.length >= 8) return;
     final n = _players.length + 1;
     setState(
-      () => _players.add(_PlayerDraft(TextEditingController(text: 'لاعب $n'))),
+      () => _players.add(
+        _PlayerDraft(TextEditingController(text: 'لاعب ${arNum(n)}')),
+      ),
     );
   }
 
@@ -64,7 +66,9 @@ class _SetupScreenState extends State<SetupScreen> {
       final draft = _players[i];
       var name = draft.name.text.trim();
       if (name.isEmpty) {
-        name = draft.isBot ? _botNames[i % _botNames.length] : 'لاعب ${i + 1}';
+        name = draft.isBot
+            ? _botNames[i % _botNames.length]
+            : 'لاعب ${arNum(i + 1)}';
       }
       configs.add(
         PlayerConfig(
@@ -90,93 +94,175 @@ class _SetupScreenState extends State<SetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('إعداد اللاعبين')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
+      appBar: AppBar(title: const Text('مين هيلعب؟')),
+      body: SafeArea(
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text(
-              'من 3 لـ 8 لاعبين على نفس الموبايل، والبوتات تكمل العدد أو تلعب ضدك لوحدك.',
-            ),
-            const SizedBox(height: 12),
-            for (var i = 0; i < _players.length; i++)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Icon(
-                            _players[i].isBot ? Icons.smart_toy : Icons.person,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: TextField(
-                              controller: _players[i].name,
-                              decoration: InputDecoration(
-                                labelText: 'اسم اللاعب ${i + 1}',
-                                border: const OutlineInputBorder(),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 8, 18, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'من ٣ لـ ٨ لاعبين على نفس الموبايل، والبوتات تكمل العدد أو تلعب ضدك لوحدك.',
+                      style: TextStyle(
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    for (var i = 0; i < _players.length; i++) _playerRow(i),
+                    if (_players.length < 8)
+                      DashedBox(
+                        onTap: _addPlayer,
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 18),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.add, color: AppColors.inkSoft),
+                              SizedBox(width: 8),
+                              Text(
+                                'ضيف لاعب',
+                                style: TextStyle(
+                                  color: AppColors.inkSoft,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                ),
                               ),
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: _players.length > 3
-                                ? () => _removePlayer(i)
-                                : null,
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          SegmentedButton<bool>(
-                            segments: const [
-                              ButtonSegment(value: false, label: Text('بشر')),
-                              ButtonSegment(value: true, label: Text('بوت')),
                             ],
-                            selected: {_players[i].isBot},
-                            onSelectionChanged: (s) =>
-                                setState(() => _players[i].isBot = s.first),
                           ),
-                          if (_players[i].isBot)
-                            DropdownButton<BotDifficulty>(
-                              value: _players[i].difficulty,
-                              items: [
-                                for (final d in BotDifficulty.values)
-                                  DropdownMenuItem(
-                                    value: d,
-                                    child: Text(d.label),
-                                  ),
-                              ],
-                              onChanged: (d) =>
-                                  setState(() => _players[i].difficulty = d!),
+                        ),
+                      ),
+                    const SizedBox(height: 22),
+                    const Text(
+                      'وقت الدور',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ListenableBuilder(
+                      listenable: widget.settings,
+                      builder: (context, _) => Wrap(
+                        spacing: 9,
+                        runSpacing: 9,
+                        children: [
+                          for (final seconds in turnSecondOptions)
+                            DesignChip(
+                              label: seconds == 60
+                                  ? 'دقيقة'
+                                  : '${arNum(seconds)} ث',
+                              selected: widget.settings.turnSeconds == seconds,
+                              onTap: () {
+                                FeedbackFx(widget.settings).button();
+                                widget.settings.setTurnSeconds(seconds);
+                              },
                             ),
                         ],
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
-            if (_players.length < 8)
-              OutlinedButton.icon(
-                onPressed: _addPlayer,
-                icon: const Icon(Icons.person_add),
-                label: const Text('ضيف لاعب'),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 8, 18, 18),
+              child: SizedBox(
+                width: double.infinity,
+                child: ChunkyButton(
+                  label: 'يلا نبدأ',
+                  icon: Icons.play_arrow,
+                  fontSize: 23,
+                  onPressed: _start,
+                ),
               ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _start,
-              icon: const Icon(Icons.play_arrow),
-              label: const Text('ابدأ اللعب'),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _playerRow(int i) {
+    final draft = _players[i];
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      decoration: BoxDecoration(
+        color: AppColors.creamCard,
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: AppColors.ink, width: 2.5),
+        boxShadow: const [
+          BoxShadow(color: AppColors.ink, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              // الأفاتار بيتلون وبياخد حرف الاسم وهو بيتكتب.
+              ValueListenableBuilder<TextEditingValue>(
+                valueListenable: draft.name,
+                builder: (context, value, _) => PlayerAvatar(
+                  name: value.text,
+                  colorIndex: i,
+                  size: 56,
+                  badge: draft.isBot ? 'بوت' : (i == 0 ? 'أنت' : null),
+                ),
+              ),
+              const SizedBox(width: 16),
+              Expanded(
+                child: TextField(
+                  controller: draft.name,
+                  decoration: InputDecoration(
+                    labelText: 'اسم اللاعب ${arNum(i + 1)}',
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'شيل اللاعب',
+                onPressed: _players.length > 3 ? () => _removePlayer(i) : null,
+                icon: const Icon(Icons.close, color: AppColors.coralDark),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 9,
+            runSpacing: 9,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              DesignChip(
+                label: 'بشر',
+                icon: Icons.person,
+                selected: !draft.isBot,
+                onTap: () => setState(() => draft.isBot = false),
+              ),
+              DesignChip(
+                label: 'بوت',
+                icon: Icons.smart_toy,
+                selected: draft.isBot,
+                onTap: () => setState(() => draft.isBot = true),
+              ),
+              if (draft.isBot) ...[
+                const Text(
+                  'المستوى:',
+                  style: TextStyle(fontWeight: FontWeight.w900),
+                ),
+                for (final d in BotDifficulty.values)
+                  DesignChip(
+                    label: d.label,
+                    selected: draft.difficulty == d,
+                    background: draft.difficulty == d ? AppColors.mint : null,
+                    onTap: () => setState(() => draft.difficulty = d),
+                  ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }

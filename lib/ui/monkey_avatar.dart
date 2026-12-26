@@ -26,8 +26,8 @@ class MonkeyAvatar extends StatelessWidget {
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         border: Border.all(
-          color: isCurrent ? AppColors.orange : Colors.transparent,
-          width: 3,
+          color: isCurrent ? AppColors.mustard : AppColors.ink,
+          width: isCurrent ? 4.5 : 3,
         ),
       ),
       child: CustomPaint(painter: _MonkeyPainter(quarters)),
@@ -122,8 +122,8 @@ class QuarterDots extends StatelessWidget {
               Icons.circle,
               size: 10,
               color: i < quarters
-                  ? AppColors.brown
-                  : AppColors.brown.withValues(alpha: 0.22),
+                  ? AppColors.coral
+                  : AppColors.ink.withValues(alpha: 0.18),
             ),
           ),
       ],

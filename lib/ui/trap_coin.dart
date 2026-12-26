@@ -117,7 +117,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
               // تعتيم البورد ورا العملة.
               Positioned.fill(
                 child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.72 * dimT),
+                  color: const Color(0xFF241207).withValues(alpha: 0.94 * dimT),
                 ),
               ),
               // أشعة ذهبية بتلف ببطء.
@@ -145,7 +145,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                         Opacity(
                           opacity: dimT,
                           child: const Text(
-                            'تعادل! العملة هتحسمها',
+                            'تعادل! العملة تحسمها',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 34,
@@ -269,7 +269,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                           child: Column(
                             children: [
                               _capsule(
-                                'نعم: ${widget.yesCount} ، لا: ${widget.noCount}',
+                                'نعم: ${arNum(widget.yesCount)} ، لا: ${arNum(widget.noCount)}',
                               ),
                               const SizedBox(height: 10),
                               _capsule('قرد: يرجع، موزة: ما يرجعش'),
@@ -292,7 +292,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
   Widget _capsule(String text) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
     decoration: BoxDecoration(
-      color: AppColors.tealDark.withValues(alpha: 0.92),
+      color: AppColors.ink.withValues(alpha: 0.92),
       borderRadius: BorderRadius.circular(999),
       border: Border.all(color: const Color(0xFFFFD76A), width: 1.4),
     ),

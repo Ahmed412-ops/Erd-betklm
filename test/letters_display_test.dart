@@ -52,7 +52,7 @@ void main() {
     );
   }
 
-  testWidgets('آخر حرف مميز بالبرتقالي والباقي غامق', (tester) async {
+  testWidgets('آخر حرف مميز بالأصفر الخردلي والباقي كريمي', (tester) async {
     await pumpAt(tester, 'مصر', big: false);
 
     BoxDecoration decorationOf(int i) =>
@@ -61,9 +61,9 @@ void main() {
                 .decoration!
             as BoxDecoration;
 
-    expect(decorationOf(2).color, AppColors.orange);
-    expect(decorationOf(0).color, AppColors.tealDark);
-    expect(decorationOf(1).color, AppColors.tealDark);
+    expect(decorationOf(2).color, AppColors.mustard);
+    expect(decorationOf(0).color, AppColors.creamCard);
+    expect(decorationOf(1).color, AppColors.creamCard);
   });
 
   testWidgets('كلمة قصيرة بالحجم الكامل من غير تصغير', (tester) async {

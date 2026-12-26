@@ -115,17 +115,16 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
               ),
               const SizedBox(height: 8),
               Wrap(
-                spacing: 8,
+                spacing: 9,
+                runSpacing: 9,
                 children: [
                   for (final seconds in turnSecondOptions)
-                    ChoiceChip(
-                      label: Text(
-                        seconds == 60 ? 'دقيقة كاملة' : '$seconds ثانية',
-                      ),
+                    DesignChip(
+                      label: seconds == 60 ? 'دقيقة' : '${arNum(seconds)} ث',
                       selected:
                           (_turnSeconds ?? widget.settings.turnSeconds) ==
                           seconds,
-                      onSelected: (_) {
+                      onTap: () {
                         FeedbackFx(widget.settings).button();
                         setState(() => _turnSeconds = seconds);
                         widget.settings.setTurnSeconds(seconds);
@@ -136,13 +135,13 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
               const SizedBox(height: 20),
               TextField(
                 controller: _nameController,
-                decoration: const InputDecoration(
-                  labelText: 'اسمك في اللعبة',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: 'اسمك في اللعبة'),
               ),
-              const SizedBox(height: 16),
-              FilledButton.icon(
+              const SizedBox(height: 18),
+              ChunkyButton(
+                label: 'اعمل غرفة جديدة',
+                icon: Icons.add_circle,
+                fontSize: 21,
                 onPressed: _busy
                     ? null
                     : () => _run(
@@ -152,8 +151,6 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
                               _turnSeconds ?? widget.settings.turnSeconds,
                         ),
                       ),
-                icon: const Icon(Icons.add_circle),
-                label: const Text('اعمل غرفة جديدة'),
               ),
               const SizedBox(height: 28),
               const Divider(),
@@ -162,21 +159,23 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
                 controller: _codeController,
                 textCapitalization: TextCapitalization.characters,
                 decoration: const InputDecoration(
-                  labelText: 'كود الغرفة',
+                  labelText: 'كود الغرفة (٦ حروف)',
                   hintText: 'مثال: K7QX2M',
-                  border: OutlineInputBorder(),
                 ),
               ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
+              const SizedBox(height: 18),
+              ChunkyButton(
+                label: 'ادخل الغرفة',
+                icon: Icons.login,
+                background: AppColors.mustard,
+                foreground: AppColors.ink,
+                fontSize: 21,
                 onPressed: _busy
                     ? null
                     : () => _run(
                         (s) =>
                             s.joinRoom(code: _codeController.text, name: _name),
                       ),
-                icon: const Icon(Icons.login),
-                label: const Text('ادخل الغرفة'),
               ),
               if (_busy) ...[
                 const SizedBox(height: 20),
@@ -184,7 +183,13 @@ class _OnlineEntryScreenState extends State<OnlineEntryScreen> {
               ],
               if (_error != null) ...[
                 const SizedBox(height: 20),
-                Text(_error!, style: const TextStyle(color: Colors.red)),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: AppColors.coralDark,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
               ],
             ],
           ),
@@ -631,68 +636,121 @@ class _RoomScreenState extends State<RoomScreen> {
   Widget _lobbyView(RoomData room) {
     final me = room.playerByUid(_uid);
     final meReady = me?.ready ?? false;
+    final readyCount = room.players.where((p) => p.ready || p.isBot).length;
     return Column(
       children: [
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 8),
+            padding: const EdgeInsets.fromLTRB(18, 10, 18, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  'كود الدعوة: ${room.code}',
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.tealDark,
+                // كارت غامق فيه كود الغرفة الحقيقي ٦ حروف مع نسخ.
+                Container(
+                  padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+                  decoration: BoxDecoration(
+                    color: AppColors.ink,
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(color: AppColors.ink, width: 3),
+                    boxShadow: const [
+                      BoxShadow(color: AppColors.mustard, offset: Offset(0, 6)),
+                    ],
                   ),
-                  textAlign: TextAlign.center,
+                  child: Column(
+                    children: [
+                      const Text(
+                        'كود الغرفة',
+                        style: TextStyle(
+                          color: AppColors.mustard,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Directionality(
+                        textDirection: TextDirection.ltr,
+                        child: Text(
+                          room.code,
+                          style: const TextStyle(
+                            color: AppColors.cream,
+                            fontSize: 46,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 6,
+                            height: 1.1,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      ChunkyButton(
+                        label: 'انسخ الكود وابعته لصحابك',
+                        icon: Icons.copy,
+                        background: AppColors.mustard,
+                        foreground: AppColors.ink,
+                        fontSize: 17,
+                        onPressed: () async {
+                          await Clipboard.setData(
+                            ClipboardData(text: room.code),
+                          );
+                          if (mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('الكود اتنسخ، ابعته لصحابك'),
+                              ),
+                            );
+                          }
+                        },
+                      ),
+                    ],
+                  ),
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 14),
                 const Text(
-                  'ابعت الكود لصحابك عشان يدخلوا. لازم 3 لاعبين على الأقل، '
-                  'والبوتات تقدر تكمل العدد لحد 8.',
+                  'لازم ٣ لاعبين على الأقل، والبوتات تقدر تكمل العدد لحد ٨.',
                   textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: AppColors.inkSoft,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
                 const SizedBox(height: 16),
-                for (final p in room.players)
-                  Card(
-                    child: ListTile(
-                      leading: MonkeyAvatar(quarters: 0, size: 40),
-                      title: Text(
-                        '${p.name}${p.uid == _uid ? ' (انت)' : ''}'
-                        '${p.uid == room.hostUid ? ' 👑' : ''}',
+                for (var i = 0; i < room.players.length; i++)
+                  _lobbyRow(room, room.players[i], i),
+                if (room.players.length < 8)
+                  DashedBox(
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.hourglass_empty, color: AppColors.inkSoft),
+                          SizedBox(width: 8),
+                          Text(
+                            'مكان فاضي — مستنيين لاعب...',
+                            style: TextStyle(
+                              color: AppColors.inkSoft,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                        ],
                       ),
-                      subtitle: Text(
-                        p.isBot
-                            ? 'بوت ${p.difficulty.label}'
-                            : (p.ready ? 'جاهز ✅' : 'لسه مش جاهز'),
-                      ),
-                      trailing: _isHost && p.uid != _uid
-                          ? IconButton(
-                              icon: const Icon(Icons.person_remove),
-                              tooltip: p.isBot ? 'شيل البوت' : 'اطرد',
-                              onPressed: () => _guard(
-                                () => widget.service.kick(widget.code, p.uid),
-                              ),
-                            )
-                          : null,
                     ),
                   ),
                 if (_isHost) ...[
-                  const SizedBox(height: 16),
+                  const SizedBox(height: 18),
                   Wrap(
-                    spacing: 8,
+                    spacing: 9,
+                    runSpacing: 9,
                     alignment: WrapAlignment.center,
                     children: [
                       for (final d in BotDifficulty.values)
-                        OutlinedButton.icon(
-                          onPressed: room.players.length >= 8
+                        DesignChip(
+                          label: 'ضيف بوت ${d.label}',
+                          icon: Icons.smart_toy,
+                          onTap: room.players.length >= 8
                               ? null
                               : () => _guard(
                                   () => widget.service.addBot(widget.code, d),
                                 ),
-                          icon: const Icon(Icons.smart_toy),
-                          label: Text('ضيف بوت ${d.label}'),
                         ),
                     ],
                   ),
@@ -705,34 +763,91 @@ class _RoomScreenState extends State<RoomScreen> {
         if (_isHost || me != null)
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-            decoration: BoxDecoration(
-              color: AppColors.cream,
-              border: Border(
-                top: BorderSide(color: Colors.black.withValues(alpha: 0.08)),
-              ),
-            ),
+            padding: const EdgeInsets.fromLTRB(18, 8, 18, 14),
             child: _isHost
-                ? FilledButton.icon(
+                ? ChunkyButton(
+                    label:
+                        'ابدأ الجيم (${arNum(readyCount)} من ${arNum(room.players.length)} جاهزين)',
+                    icon: Icons.play_arrow,
+                    fontSize: 20,
                     onPressed: room.players.length < 3
                         ? null
                         : () => _guard(
                             () => widget.service.startGame(widget.code),
                           ),
-                    icon: const Icon(Icons.play_arrow),
-                    label: const Text('ابدأ الجيم'),
                   )
-                : FilledButton.icon(
+                : ChunkyButton(
+                    label: meReady ? 'أنا جاهز ✅' : 'دوس لما تجهز',
+                    icon: meReady ? Icons.check_circle : Icons.hourglass_empty,
+                    background: meReady ? AppColors.mint : AppColors.creamCard,
+                    foreground: AppColors.ink,
+                    fontSize: 20,
                     onPressed: () => _guard(
                       () => widget.service.setReady(widget.code, !meReady),
                     ),
-                    icon: Icon(
-                      meReady ? Icons.check_circle : Icons.hourglass_empty,
-                    ),
-                    label: Text(meReady ? 'أنا جاهز' : 'دوس لما تجهز'),
                   ),
           ),
       ],
+    );
+  }
+
+  Widget _lobbyRow(RoomData room, RoomPlayer p, int index) {
+    final isHost = p.uid == room.hostUid;
+    final status = p.isBot
+        ? 'بوت ${p.difficulty.label}'
+        : (p.ready ? 'جاهز ✅' : 'بيستنى...');
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: AppColors.creamCard,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: AppColors.ink, width: 2.5),
+        boxShadow: const [
+          BoxShadow(color: AppColors.ink, offset: Offset(0, 4)),
+        ],
+      ),
+      child: Row(
+        children: [
+          PlayerAvatar(
+            name: p.name,
+            colorIndex: index,
+            size: 52,
+            badge: isHost ? 'مضيف' : (p.uid == _uid ? 'أنت' : null),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  p.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                Text(
+                  status,
+                  style: const TextStyle(
+                    color: AppColors.inkSoft,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (_isHost && p.uid != _uid)
+            IconButton(
+              icon: const Icon(Icons.close, color: AppColors.coralDark),
+              tooltip: p.isBot ? 'شيل البوت' : 'اطرد',
+              onPressed: () =>
+                  _guard(() => widget.service.kick(widget.code, p.uid)),
+            ),
+        ],
+      ),
     );
   }
 
@@ -757,35 +872,70 @@ class _RoomScreenState extends State<RoomScreen> {
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             children: [
-              const Icon(Icons.timer, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: LinearProgressIndicator(
-                  value: (remainingMs / totalMs).clamp(0.0, 1.0),
-                  minHeight: 10,
-                  borderRadius: BorderRadius.circular(8),
-                  color: remainingMs <= 3000 ? Colors.red : AppColors.teal,
-                  backgroundColor: AppColors.teal.withValues(alpha: 0.15),
+              SizedBox(
+                width: 58,
+                height: 58,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox(
+                      width: 58,
+                      height: 58,
+                      child: CircularProgressIndicator(
+                        value: (remainingMs / totalMs).clamp(0.0, 1.0),
+                        strokeWidth: 8,
+                        color: remainingMs <= 3000
+                            ? AppColors.coral
+                            : AppColors.mustardDark,
+                        backgroundColor: AppColors.ink.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    Text(
+                      arNum((remainingMs / 1000).ceil()),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                '${(remainingMs / 1000).ceil()} ث',
-                style: const TextStyle(fontWeight: FontWeight.bold),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: inChallenge ? AppColors.coral : AppColors.mustard,
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: AppColors.ink, width: 2.5),
+                    boxShadow: const [
+                      BoxShadow(color: AppColors.ink, offset: Offset(0, 4)),
+                    ],
+                  ),
+                  child: Text(
+                    inChallenge
+                        ? 'حد قال أشك! ${engine.players[engine.challengerId!].name} شك في ${engine.players[engine.challengedId!].name}'
+                        : myTurn
+                        ? 'الدور عليك!'
+                        : 'الدور على ${engine.current.name}',
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w900,
+                      color: inChallenge ? Colors.white : AppColors.ink,
+                    ),
+                  ),
+                ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 8),
-        Text(
-          inChallenge
-              ? '${engine.players[engine.challengerId!].name} شك في '
-                    '${engine.players[engine.challengedId!].name}!'
-              : myTurn
-              ? 'الدور عليك!'
-              : 'الدور على ${engine.current.name}',
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-        ),
         // حروف الكلمة ثابتة فوق الكيبورد على طول، بره أي تمرير،
         // فما تتغطاش ولا تتقص في أي حالة (دوري/دور غيري/تحدي/شهادة).
         Container(
@@ -793,11 +943,12 @@ class _RoomScreenState extends State<RoomScreen> {
           margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.65),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: AppColors.tealDark.withValues(alpha: 0.15),
-            ),
+            color: inChallenge ? Colors.white : AppColors.creamCard,
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(color: AppColors.ink, width: 2.5),
+            boxShadow: const [
+              BoxShadow(color: AppColors.ink, offset: Offset(0, 4)),
+            ],
           ),
           child: _lettersDisplay(engine.letters),
         ),
@@ -815,13 +966,12 @@ class _RoomScreenState extends State<RoomScreen> {
                     !inChallenge &&
                     room.trapClaim == null) ...[
                   const SizedBox(height: 12),
-                  FilledButton.icon(
+                  ChunkyButton(
+                    label: 'وقعته! رد عليا 🐒',
+                    icon: Icons.record_voice_over,
+                    background: AppColors.coral,
+                    foreground: Colors.white,
                     onPressed: () => _claimTrap(room, engine),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.deepOrange.shade700,
-                    ),
-                    icon: const Icon(Icons.record_voice_over),
-                    label: const Text('وقعته! رد عليا 🐒'),
                   ),
                 ],
                 if (inChallenge) ...[
@@ -840,7 +990,11 @@ class _RoomScreenState extends State<RoomScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54, fontSize: 13),
+              style: TextStyle(
+                color: AppColors.inkSoft,
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         // أثناء تصويت الوقعة اللعب واقف، فالكيبورد يختفي
@@ -881,7 +1035,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Widget _playersStrip(RoomData room, GameEngine engine) {
     return SizedBox(
-      height: 116,
+      height: 126,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -892,36 +1046,37 @@ class _RoomScreenState extends State<RoomScreen> {
           final isCurrent =
               engine.phase == GamePhase.playing && engine.current.id == p.id;
           return Container(
-            width: 84,
+            width: 86,
             margin: const EdgeInsets.symmetric(horizontal: 4),
             padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
               color: isCurrent
-                  ? AppColors.orange.withValues(alpha: 0.18)
-                  : Colors.white.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(16),
+                  ? AppColors.mustard.withValues(alpha: 0.35)
+                  : AppColors.creamCard,
+              borderRadius: BorderRadius.circular(22),
               border: Border.all(
-                color: isCurrent ? AppColors.orange : Colors.transparent,
-                width: 2,
+                color: isCurrent ? AppColors.mustardDark : AppColors.ink,
+                width: isCurrent ? 3.5 : 2,
               ),
             ),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Opacity(
-                  opacity: p.isFullMonkey ? 0.55 : 1,
-                  child: MonkeyAvatar(
-                    quarters: p.quarters,
-                    size: 44,
-                    isCurrent: isCurrent,
-                  ),
+                PlayerAvatar(
+                  name: p.name,
+                  colorIndex: i,
+                  size: 46,
+                  isFullMonkey: p.isFullMonkey,
+                  highlight: isCurrent,
+                  badge: rp.isBot ? 'بوت' : null,
                 ),
+                const SizedBox(height: 5),
                 Text(
                   '${_voice.state.value.speakingUids.contains(rp.uid) ? '🎙️ ' : ''}'
-                  '${p.name}${rp.left ? ' 🚪' : ''}${p.isFullMonkey ? ' 🐒' : ''}',
+                  '${p.name}${rp.left ? ' 🚪' : ''}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  style: const TextStyle(fontWeight: FontWeight.w900),
                 ),
                 QuarterDots(quarters: p.quarters),
               ],
@@ -937,54 +1092,68 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Widget _challengePanel(RoomData room, GameEngine engine, bool iAmChallenged) {
     final challenged = engine.players[engine.challengedId!];
-    return Card(
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Text(
-              'يا ${challenged.name}، قول دولة بتبدأ بـ«${engine.letters}» '
-              'في ${engine.challengeSeconds} ثانية!',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        color: AppColors.coral,
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: AppColors.ink, width: 3),
+        boxShadow: const [
+          BoxShadow(color: AppColors.ink, offset: Offset(0, 5)),
+        ],
+      ),
+      child: Column(
+        children: [
+          const Text(
+            'حد قال أشك!',
+            style: TextStyle(
+              fontSize: 30,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'يا ${challenged.name}، قول دولة بتبدأ بـ«${engine.letters}» '
+            'في ${arNum(engine.challengeSeconds)} ثانية!',
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+            ),
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 14),
+          if (!iAmChallenged)
+            const Text(
+              'مستنيين الرد... 🤔',
+              style: TextStyle(
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            )
+          else ...[
+            TextField(
+              controller: _answerController,
+              autofocus: true,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (v) => _submitAnswer(room, v),
+              decoration: const InputDecoration(labelText: 'اسم الدولة'),
+            ),
+            const SizedBox(height: 14),
+            ChunkyButton(
+              label: 'دي الدولة',
+              onPressed: () => _submitAnswer(room, _answerController.text),
             ),
             const SizedBox(height: 12),
-            if (!iAmChallenged)
-              const Text('مستنيين الرد... 🤔')
-            else ...[
-              TextField(
-                controller: _answerController,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (v) => _submitAnswer(room, v),
-                decoration: const InputDecoration(
-                  labelText: 'اسم الدولة',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () =>
-                          _submitAnswer(room, _answerController.text),
-                      child: const Text('دي الدولة'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _submitAnswer(room, null),
-                      child: const Text('مش عارف'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
+            ChunkyButton(
+              label: 'مش عارف',
+              background: AppColors.creamCard,
+              foreground: AppColors.ink,
+              onPressed: () => _submitAnswer(room, null),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }
@@ -998,10 +1167,11 @@ class _RoomScreenState extends State<RoomScreen> {
 
   Widget _keyboard(RoomData room, GameEngine engine, bool myTurn) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      decoration: BoxDecoration(
-        color: AppColors.tealDark.withValues(alpha: 0.06),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 14),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFBEBC8),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        border: Border(top: BorderSide(color: AppColors.ink, width: 2.5)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -1012,39 +1182,61 @@ class _RoomScreenState extends State<RoomScreen> {
             itemCount: keyboardLetters.length,
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 7,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 1.15,
+              mainAxisSpacing: 7,
+              crossAxisSpacing: 7,
+              childAspectRatio: 1.12,
             ),
             itemBuilder: (context, i) {
               final letter = keyboardLetters[i];
-              return FilledButton(
-                onPressed: myTurn
-                    ? () => _guard(
-                        () => widget.service.move(
-                          widget.code,
-                          LetterMove(letter),
-                          room.version,
-                        ),
-                      )
-                    : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.tealDark,
-                  padding: EdgeInsets.zero,
-                  textStyle: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+              return Material(
+                color: myTurn
+                    ? AppColors.creamCard
+                    : AppColors.creamCard.withValues(alpha: 0.55),
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  onTap: myTurn
+                      ? () => _guard(
+                          () => widget.service.move(
+                            widget.code,
+                            LetterMove(letter),
+                            room.version,
+                          ),
+                        )
+                      : null,
+                  borderRadius: BorderRadius.circular(14),
+                  child: Container(
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.creamCard,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: AppColors.ink, width: 2.2),
+                      boxShadow: const [
+                        BoxShadow(color: AppColors.ink, offset: Offset(0, 3)),
+                      ],
+                    ),
+                    child: Text(
+                      letter,
+                      style: const TextStyle(
+                        fontSize: 21,
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.ink,
+                        height: 1,
+                      ),
+                    ),
                   ),
                 ),
-                child: Text(letter),
               );
             },
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 14),
           SizedBox(
             width: double.infinity,
-            child: FilledButton.icon(
+            child: ChunkyButton(
+              label: 'أشك!',
+              icon: Icons.search,
+              background: AppColors.coral,
+              foreground: Colors.white,
+              fontSize: 22,
               onPressed: myTurn && engine.canChallenge
                   ? () => _guard(
                       () => widget.service.move(
@@ -1054,11 +1246,6 @@ class _RoomScreenState extends State<RoomScreen> {
                       ),
                     )
                   : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade700,
-              ),
-              icon: const Icon(Icons.search),
-              label: const Text('أشك!'),
             ),
           ),
         ],
@@ -1070,52 +1257,150 @@ class _RoomScreenState extends State<RoomScreen> {
     final engine = room.engine(_bank);
     final standings = [...engine.players]
       ..sort((a, b) => a.quarters.compareTo(b.quarters));
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            '🏆',
-            style: TextStyle(fontSize: 72),
-            textAlign: TextAlign.center,
-          ),
-          Text(
-            engine.winner == null
-                ? 'خلص الجيم'
-                : 'الفائز: ${engine.winner!.name}',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.tealDark,
+    return Container(
+      color: AppColors.mustard,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 18, 22, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              '🎉 🍌 🎊 🍌 🎉',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 30),
             ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 20),
-          for (final p in standings)
-            Card(
-              child: ListTile(
-                leading: MonkeyAvatar(quarters: p.quarters, size: 44),
-                title: Text(p.name),
-                subtitle: Text(
-                  p.isFullMonkey ? 'قرد كامل' : '${p.quarters} ربع',
-                ),
-                trailing: QuarterDots(quarters: p.quarters),
+            const SizedBox(height: 10),
+            const Text(
+              '👑',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 64),
+            ),
+            Text(
+              engine.winner == null ? 'خلص الجيم' : engine.winner!.name,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 48,
+                fontWeight: FontWeight.w900,
+                color: AppColors.ink,
+                height: 1.15,
               ),
             ),
-          const SizedBox(height: 20),
-          if (_isHost)
-            FilledButton.icon(
-              onPressed: () =>
-                  _guard(() => widget.service.backToLobby(widget.code)),
-              icon: const Icon(Icons.replay),
-              label: const Text('جيم تاني بنفس الشلة'),
-            )
-          else
             const Text(
-              'صاحب الغرفة يقدر يبدأ جيم تاني.',
+              'كسب الجيم والباقيين بقوا قرود كاملة 🐒',
               textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                color: AppColors.ink,
+              ),
             ),
-        ],
+            const SizedBox(height: 18),
+            Container(
+              padding: const EdgeInsets.symmetric(vertical: 14),
+              decoration: BoxDecoration(
+                color: AppColors.creamCard,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(color: AppColors.ink, width: 2.5),
+                boxShadow: const [
+                  BoxShadow(color: AppColors.ink, offset: Offset(0, 4)),
+                ],
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    arNum(engine.usedCountries.length),
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const Text(
+                    'دول اتلعبت',
+                    style: TextStyle(
+                      color: AppColors.inkSoft,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 18),
+            for (var i = 0; i < standings.length; i++)
+              Container(
+                margin: const EdgeInsets.only(bottom: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.creamCard,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: AppColors.ink, width: 2.5),
+                ),
+                child: Row(
+                  children: [
+                    Text(
+                      arNum(i + 1),
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    PlayerAvatar(
+                      name: standings[i].name,
+                      colorIndex: standings[i].id,
+                      size: 46,
+                      isFullMonkey: standings[i].isFullMonkey,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        standings[i].name,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                    ),
+                    Text(
+                      standings[i].isFullMonkey
+                          ? 'قرد كامل'
+                          : '${arNum(standings[i].quarters)} ربع',
+                      style: const TextStyle(
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    QuarterDots(quarters: standings[i].quarters),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 16),
+            if (_isHost)
+              ChunkyButton(
+                label: 'جيم تاني بنفس الشلة',
+                icon: Icons.replay,
+                fontSize: 21,
+                onPressed: () =>
+                    _guard(() => widget.service.backToLobby(widget.code)),
+              )
+            else
+              const Text(
+                'صاحب الغرفة يقدر يبدأ جيم تاني.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontWeight: FontWeight.w900),
+              ),
+            const SizedBox(height: 14),
+            ChunkyButton(
+              label: 'الرئيسية',
+              background: AppColors.creamCard,
+              foreground: AppColors.ink,
+              onPressed: _leave,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -1139,7 +1424,7 @@ class _RoomScreenState extends State<RoomScreen> {
         voice.muted ? Icons.mic_off : Icons.mic,
         voice.muted
             ? 'المايك مكتوم — دوس تتكلم'
-            : 'المايك مفتوح (${voice.connectedUids.length}/${humans - 1} متصل)',
+            : 'المايك مفتوح (${arNum(voice.connectedUids.length)}/${arNum(humans - 1)} متصل)',
         () => _voice.toggleMute(),
       ),
       VoiceStatus.listenOnly => (
@@ -1154,14 +1439,23 @@ class _RoomScreenState extends State<RoomScreen> {
       ),
     };
     return Container(
-      color: AppColors.tealDark.withValues(alpha: 0.08),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      decoration: const BoxDecoration(
+        color: Color(0xFFFBEBC8),
+        border: Border(top: BorderSide(color: AppColors.ink, width: 2)),
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
       child: Row(
         children: [
-          IconButton.filledTonal(
+          IconButton(
             onPressed: action,
-            icon: Icon(icon),
+            icon: Icon(icon, color: AppColors.ink),
             tooltip: label,
+            style: IconButton.styleFrom(
+              backgroundColor: voice.status == VoiceStatus.on && !voice.muted
+                  ? AppColors.mint
+                  : AppColors.creamCard,
+              side: const BorderSide(color: AppColors.ink, width: 2.2),
+            ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -1184,7 +1478,8 @@ class _RoomScreenState extends State<RoomScreen> {
     final monkeyName = room.playerByUid(claim.monkeyUid)?.name ?? 'القرد';
     final replierName = room.playerByUid(claim.replierUid)?.name ?? 'لاعب';
     final now = DateTime.now().millisecondsSinceEpoch;
-    final counts = 'نعم: ${claim.yesCount} — لا: ${claim.noCount}';
+    final counts =
+        'نعم: ${arNum(claim.yesCount)} — لا: ${arNum(claim.noCount)}';
 
     final (String text, List<Widget> actions) = switch (claim.phase) {
       TrapClaimPhase.voting => _votingBanner(
@@ -1205,7 +1500,7 @@ class _RoomScreenState extends State<RoomScreen> {
     };
 
     return MaterialBanner(
-      backgroundColor: Colors.orange.shade100,
+      backgroundColor: AppColors.mustard.withValues(alpha: 0.45),
       leading: const Icon(Icons.gavel),
       content: Text(text),
       actions: actions,
@@ -1223,8 +1518,8 @@ class _RoomScreenState extends State<RoomScreen> {
     final secondsLeft = ((claim.expiresMs - now) / 1000).ceil().clamp(0, 99);
     return (
       '🐒 $monkeyName بيقول إن $replierName رد عليه بالمايك! '
-          'الشهود صوّتوا: ${claim.votes.length}/${claim.witnessUids.length} '
-          '($secondsLeft ث) — الأغلبية تحسم ومؤقت الدور واقف.',
+          'الشهود صوّتوا: ${arNum(claim.votes.length)}/${arNum(claim.witnessUids.length)} '
+          '(${arNum(secondsLeft)} ث) — الأغلبية تحسم ومؤقت الدور واقف.',
       [
         if (iAmWitness && !iVoted) ...[
           TextButton(

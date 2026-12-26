@@ -8,8 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('اللوجو المضمّن Base64 بيتفك لصورة سليمة', () async {
-    final codec =
-        await ui.instantiateImageCodec(base64Decode(logoBase64));
+    final codec = await ui.instantiateImageCodec(base64Decode(logoBase64));
     final frame = await codec.getNextFrame();
     expect(frame.image.width, 768);
     expect(frame.image.height, 768);
@@ -26,29 +25,29 @@ void main() {
     await tester.pumpWidget(const ErdBetklmApp());
     await tester.pump();
     expect(find.text('القرد بيتكلم'), findsOneWidget);
-    expect(find.text('العب محلي — نفس الموبايل وبوتات'), findsOneWidget);
-    expect(find.text('العب أونلاين — غرف خاصة'), findsOneWidget);
+    expect(find.text('العب مع الشلة'), findsOneWidget);
+    expect(find.text('غرفة أونلاين'), findsOneWidget);
   });
 
   testWidgets('إعداد اللاعبين بيفتح من الرئيسية', (tester) async {
     bigSurface(tester);
     await tester.pumpWidget(const ErdBetklmApp());
     await tester.pump();
-    await tester.tap(find.text('العب محلي — نفس الموبايل وبوتات'));
+    await tester.tap(find.text('العب مع الشلة'));
     await tester.pumpAndSettle();
-    expect(find.text('إعداد اللاعبين'), findsOneWidget);
-    expect(find.text('ابدأ اللعب'), findsOneWidget);
+    expect(find.text('مين هيلعب؟'), findsOneWidget);
+    expect(find.text('يلا نبدأ'), findsOneWidget);
   });
 
   testWidgets('شاشة اللعب بتفتح بكيبورد الحروف وزر أشك', (tester) async {
     bigSurface(tester);
     await tester.pumpWidget(const ErdBetklmApp());
     await tester.pump();
-    await tester.tap(find.text('العب محلي — نفس الموبايل وبوتات'));
+    await tester.tap(find.text('العب مع الشلة'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('ابدأ اللعب'));
+    await tester.ensureVisible(find.text('يلا نبدأ'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('ابدأ اللعب'));
+    await tester.tap(find.text('يلا نبدأ'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('أشك!'), findsOneWidget);
