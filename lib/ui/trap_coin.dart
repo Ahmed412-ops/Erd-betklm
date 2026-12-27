@@ -17,12 +17,31 @@ Uint8List get _banana => _bananaBytes ??= base64Decode(coinBananaBase64);
 /// وعرض النتيجة قبل ما تتطبق ويتكشف البورد.
 const trapCoinSpinMs = 3200;
 
+/// زاوية العملة وهي بتتقلب في الهوا حوالين محور أفقي (rotateX):
+/// حوالي 6 لفات كاملة بتتباطأ تدريجيًا وتستقر على الوش المحسوم،
+/// قرد لو عدد أنصاف اللفات زوجي وموزة لو فردي.
+double trapCoinTossAngle(double spinT, bool resultMonkey) {
+  final t = spinT.clamp(0.0, 1.0).toDouble();
+  final halfTurns = 12 + (resultMonkey ? 0 : 1);
+  final eased = 1 - pow(1 - t, 3).toDouble();
+  return eased * halfTurns * pi;
+}
+
+/// ارتفاع العملة في القذفة: صفر عند الانطلاق والاستقرار
+/// وواحد عند أعلى نقطة في نص اللف، فتطلع وتنزل زي قذفة حقيقية.
+double trapCoinLiftFactor(double spinT) =>
+    sin(spinT.clamp(0.0, 1.0).toDouble() * pi);
+
+/// الوش الظاهر عند زاوية معينة من القلب الأفقي.
+bool trapCoinFaceMonkey(double angle) => cos(angle) >= 0;
+
 /// عملة التعادل على الشاشة كاملة عند الكل (شكل معتمد من أحمد
 /// 2026-12-23): البورد مضلّم وراها، أشعة ذهبية وشرر، والعملة
-/// الدهبية الكبيرة بتلف حوالين محورها الرأسي بمنظور 3D وتقع
-/// على الوش المحسوم في حالة الغرفة: قرد يعني القرد يرجع يلعب،
-/// وموزة يعني ما يرجعش، من غير اختيار للمدعي. اللي يدخل متأخر
-/// أو يعمل refresh يشوف الأنيميشن بيكمل من حيث وصل عند الكل.
+/// الدهبية الكبيرة بتتقذف لفوق وبتتقلب حوالين محورها الأفقي
+/// بمنظور 3D وهي طالعة ونازلة، وتقع على الوش المحسوم في حالة
+/// الغرفة: قرد يعني القرد يرجع يلعب، وموزة يعني ما يرجعش، من
+/// غير اختيار للمدعي. اللي يدخل متأخر أو يعمل refresh يشوف
+/// الأنيميشن بيكمل من حيث وصل عند الكل.
 class TrapCoinOverlay extends StatefulWidget {
   const TrapCoinOverlay({
     super.key,
@@ -96,19 +115,14 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
         final settleT = ((elapsed - trapCoinSpinMs) / 450)
             .clamp(0.0, 1.0)
             .toDouble();
-        // حوالي 7 لفات بتتباطأ وتقع على الوش المحسوم.
-        final halfTurns = 14 + (widget.resultMonkey ? 0 : 1);
-        final eased = 1 - pow(1 - spinT, 3).toDouble();
-        final angle = eased * halfTurns * pi;
+        // قذفة حقيقية: تقلب أفقي بيتباطأ وصعود وهبوط واضح.
+        final angle = trapCoinTossAngle(spinT, widget.resultMonkey);
         final cosA = cos(angle);
-        final faceMonkey = cosA >= 0;
-        final scaleX = cosA.abs() < 0.035
-            ? 0.035 * (cosA.isNegative ? -1 : 1)
-            : cosA;
+        final faceMonkey = trapCoinFaceMonkey(angle);
+        final liftFactor = trapCoinLiftFactor(spinT);
         final enterT = Curves.easeOutBack.transform(
           (elapsed / 450).clamp(0.0, 1.0),
         );
-        final lift = sin(spinT * pi) * -18;
         final pulse = settled ? 1 + 0.05 * sin(settleT * pi) : 1.0;
 
         return Positioned.fill(
@@ -139,6 +153,11 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                 child: LayoutBuilder(
                   builder: (context, constraints) {
                     final coinSize = min(constraints.maxWidth * 0.78, 430.0);
+                    // العملة بتطلع لحد 30% من قطرها فوق مكانها
+                    // وبتنزل تستقر، مع نطة صغيرة لحظة الوقوع.
+                    final liftY =
+                        -liftFactor * coinSize * 0.30 -
+                        (settled ? sin(settleT * pi) * 7 : 0);
                     return Column(
                       children: [
                         const SizedBox(height: 64),
@@ -190,10 +209,36 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                                       ),
                                     ),
                                   ),
+                                // ظل أرضي بيصغر ويخف والعملة طالعة
+                                // ويرجع يكبر وهي نازلة تستقر.
                                 Transform.translate(
-                                  offset: Offset(0, lift),
+                                  offset: Offset(0, coinSize * 0.58),
+                                  child: Container(
+                                    width:
+                                        coinSize * (0.62 - 0.24 * liftFactor),
+                                    height: 18 - 6 * liftFactor,
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      color: Colors.black.withValues(
+                                        alpha: 0.28 - 0.14 * liftFactor,
+                                      ),
+                                      boxShadow: const [
+                                        BoxShadow(
+                                          color: Colors.black38,
+                                          blurRadius: 18,
+                                          spreadRadius: 2,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Transform.translate(
+                                  offset: Offset(0, liftY),
                                   child: Transform.scale(
-                                    scale: enterT * pulse,
+                                    scale:
+                                        enterT *
+                                        pulse *
+                                        (1 + 0.05 * liftFactor),
                                     child: Stack(
                                       alignment: Alignment.center,
                                       children: [
@@ -202,8 +247,8 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                                         if (cosA.abs() < 0.3)
                                           CustomPaint(
                                             size: Size(
-                                              max(12, coinSize * 0.09),
                                               coinSize * 0.99,
+                                              max(12, coinSize * 0.09),
                                             ),
                                             painter: const _CoinEdgePainter(),
                                           ),
@@ -211,11 +256,12 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                                           alignment: Alignment.center,
                                           transform: Matrix4.identity()
                                             ..setEntry(3, 2, 0.0012)
-                                            ..scaleByDouble(scaleX, 1, 1, 1),
-                                          // وش الموزة معكوس مسبقًا عشان
-                                          // يستقر باتجاهه الصح بعد اللف.
+                                            ..rotateX(angle),
+                                          // وش الموزة معكوس رأسيًا مسبقًا
+                                          // عشان يستقر باتجاهه الصح بعد
+                                          // القلب الأفقي.
                                           child: Transform.scale(
-                                            scaleX: faceMonkey ? 1 : -1,
+                                            scaleY: faceMonkey ? 1 : -1,
                                             child: Image.memory(
                                               faceMonkey ? _monkey : _banana,
                                               width: coinSize,
@@ -367,7 +413,7 @@ class _SparklesPainter extends CustomPainter {
   bool shouldRepaint(_SparklesPainter old) => old.elapsedMs != elapsedMs;
 }
 
-/// حافة العملة الدهبية المضلّعة وهي في نص اللفة.
+/// حافة العملة الدهبية المضلّعة وهي في نص القلبة، شريط أفقي.
 class _CoinEdgePainter extends CustomPainter {
   const _CoinEdgePainter();
 
@@ -376,20 +422,22 @@ class _CoinEdgePainter extends CustomPainter {
     final rect = Offset.zero & size;
     final rrect = RRect.fromRectAndRadius(
       rect,
-      Radius.circular(size.width / 2),
+      Radius.circular(size.height / 2),
     );
     canvas.drawRRect(
       rrect,
       Paint()
         ..shader = const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
           colors: [Color(0xFF9A6206), Color(0xFFFFE29A), Color(0xFFB97E0B)],
         ).createShader(rect),
     );
     canvas.save();
     canvas.clipRRect(rrect);
     final stripe = Paint()..color = const Color(0xFF8A5805);
-    for (var y = 0.0; y < size.height; y += 9) {
-      canvas.drawRect(Rect.fromLTWH(0, y, size.width, 3.4), stripe);
+    for (var x = 0.0; x < size.width; x += 9) {
+      canvas.drawRect(Rect.fromLTWH(x, 0, 3.4, size.height), stripe);
     }
     canvas.restore();
   }
