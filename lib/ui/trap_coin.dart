@@ -1,28 +1,43 @@
-import 'dart:convert';
 import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
-import '../data/coin_data.dart';
 import 'app_theme.dart';
-
-/// وشوش العملة المصقولة المعتمدة، بتتفك من Base64 مرة واحدة.
-Uint8List? _monkeyBytes;
-Uint8List? _bananaBytes;
-Uint8List get _monkey => _monkeyBytes ??= base64Decode(coinMonkeyBase64);
-Uint8List get _banana => _bananaBytes ??= base64Decode(coinBananaBase64);
+import 'widgets/avatars.dart';
 
 /// مدة لف العملة نفسها جوه مرحلة العملة؛ الباقي لحظة استقرار
 /// وعرض النتيجة قبل ما تتطبق ويتكشف البورد.
 const trapCoinSpinMs = 3200;
 
-/// عملة التعادل على الشاشة كاملة عند الكل (شكل معتمد من أحمد
-/// 2026-12-23): البورد مضلّم وراها، أشعة ذهبية وشرر، والعملة
-/// الدهبية الكبيرة بتلف حوالين محورها الرأسي بمنظور 3D وتقع
-/// على الوش المحسوم في حالة الغرفة: قرد يعني القرد يرجع يلعب،
-/// وموزة يعني ما يرجعش، من غير اختيار للمدعي. اللي يدخل متأخر
-/// أو يعمل refresh يشوف الأنيميشن بيكمل من حيث وصل عند الكل.
+/// زاوية العملة وهي بتتقلب في الهوا حوالين محور أفقي (rotateX):
+/// حوالي 6 لفات كاملة بتتباطأ تدريجيًا وتستقر على الوش المحسوم،
+/// قرد لو عدد أنصاف اللفات زوجي وموزة لو فردي.
+double trapCoinTossAngle(double spinT, bool resultMonkey) {
+  final t = spinT.clamp(0.0, 1.0).toDouble();
+  final halfTurns = 12 + (resultMonkey ? 0 : 1);
+  final eased = 1 - pow(1 - t, 3).toDouble();
+  return eased * halfTurns * pi;
+}
+
+/// ارتفاع العملة في القذفة: صفر عند الانطلاق والاستقرار
+/// وواحد عند أعلى نقطة في نص اللف، فتطلع وتنزل زي قذفة حقيقية.
+double trapCoinLiftFactor(double spinT) =>
+    sin(spinT.clamp(0.0, 1.0).toDouble() * pi);
+
+/// الوش الظاهر عند زاوية معينة من القلب الأفقي.
+bool trapCoinFaceMonkey(double angle) => cos(angle) >= 0;
+
+const _rimDark = Color(0xFF9A6206);
+const _rim = Color(0xFFC98A06);
+const _rimLight = Color(0xFFFFDD75);
+const _cardBorder = Color(0xFF6B4715);
+
+/// عملة التعادل على الشاشة كاملة عند الكل: خلفية غامقة بتغطي
+/// البورد، والعملة الدهبية بتتقذف من الإيد وبتتقلب حوالين محورها
+/// الأفقي، وتقع على الوش المحسوم في حالة الغرفة: قرد يعني القرد
+/// يرجع يلعب، وموزة يعني ما يرجعش، من غير اختيار للمدعي. اللي
+/// يدخل متأخر أو يعمل refresh يشوف الأنيميشن بيكمل من حيث وصل
+/// عند الكل.
 class TrapCoinOverlay extends StatefulWidget {
   const TrapCoinOverlay({
     super.key,
@@ -32,6 +47,8 @@ class TrapCoinOverlay extends StatefulWidget {
     required this.phaseExpiresMs,
     required this.totalMs,
     this.debugElapsedMs,
+    this.monkeyName,
+    this.replierName,
   });
 
   /// الوش اللي العملة هتقع عليه: true قرد، false موزة.
@@ -47,6 +64,10 @@ class TrapCoinOverlay extends StatefulWidget {
   /// للقطات الاختبار بس: تثبيت الأنيميشن عند لحظة معينة.
   final int? debugElapsedMs;
 
+  /// أسامي القرد واللي رد عليه لنص النتيجة (اختيارية).
+  final String? monkeyName;
+  final String? replierName;
+
   @override
   State<TrapCoinOverlay> createState() => _TrapCoinOverlayState();
 }
@@ -55,12 +76,17 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late final int _startElapsedMs;
+  late final ValueNotifier<bool> _settled;
 
   int get _elapsedMs {
-    if (widget.debugElapsedMs != null) return widget.debugElapsedMs!;
-    return _startElapsedMs +
-        (_controller.value * (widget.totalMs - _startElapsedMs)).round();
+    final elapsed =
+        widget.debugElapsedMs ??
+        _startElapsedMs +
+            (_controller.value * (widget.totalMs - _startElapsedMs)).round();
+    return elapsed.clamp(0, widget.totalMs);
   }
+
+  void _syncSettled() => _settled.value = _elapsedMs >= trapCoinSpinMs;
 
   @override
   void initState() {
@@ -74,326 +100,576 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
     _controller = AnimationController(
       vsync: this,
       duration: Duration(milliseconds: leftMs <= 0 ? 1 : leftMs),
+      // ده توقيت متزامن مش زخرفة: «تقليل الحركة» ما يسرّعوش.
+      animationBehavior: AnimationBehavior.preserve,
     );
+    _settled = ValueNotifier(_elapsedMs >= trapCoinSpinMs);
+    _controller.addListener(_syncSettled);
     if (widget.debugElapsedMs == null) _controller.forward();
+  }
+
+  @override
+  void didUpdateWidget(TrapCoinOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncSettled();
   }
 
   @override
   void dispose() {
     _controller.dispose();
+    _settled.dispose();
     super.dispose();
   }
 
+  /// ظهور تدريجي لأول 350ms.
+  Widget _fadeIn(Widget child) => AnimatedBuilder(
+    animation: _controller,
+    child: child,
+    builder: (context, child) =>
+        Opacity(opacity: (_elapsedMs / 350).clamp(0.0, 1.0), child: child),
+  );
+
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final elapsed = _elapsedMs.clamp(0, widget.totalMs);
-        final dimT = (elapsed / 350).clamp(0.0, 1.0);
-        final spinT = (elapsed / trapCoinSpinMs).clamp(0.0, 1.0);
-        final settled = elapsed >= trapCoinSpinMs;
-        final settleT = ((elapsed - trapCoinSpinMs) / 450)
-            .clamp(0.0, 1.0)
-            .toDouble();
-        // حوالي 7 لفات بتتباطأ وتقع على الوش المحسوم.
-        final halfTurns = 14 + (widget.resultMonkey ? 0 : 1);
-        final eased = 1 - pow(1 - spinT, 3).toDouble();
-        final angle = eased * halfTurns * pi;
-        final cosA = cos(angle);
-        final faceMonkey = cosA >= 0;
-        final scaleX = cosA.abs() < 0.035
-            ? 0.035 * (cosA.isNegative ? -1 : 1)
-            : cosA;
-        final enterT = Curves.easeOutBack.transform(
-          (elapsed / 450).clamp(0.0, 1.0),
-        );
-        final lift = sin(spinT * pi) * -18;
-        final pulse = settled ? 1 + 0.05 * sin(settleT * pi) : 1.0;
-
-        return Positioned.fill(
-          child: Stack(
-            children: [
-              // تعتيم البورد ورا العملة.
-              Positioned.fill(
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.72 * dimT),
+    final still = MediaQuery.disableAnimationsOf(context);
+    return Positioned.fill(
+      // الطبقة برا الـ Scaffold، فمحتاجة Material عشان ستايل النص.
+      child: Material(
+        type: MaterialType.transparency,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            AnimatedBuilder(
+              animation: _controller,
+              builder: (context, _) => ColoredBox(
+                color: AppColors.ink.withValues(
+                  alpha: (_elapsedMs / 350).clamp(0.0, 1.0),
                 ),
               ),
-              // أشعة ذهبية بتلف ببطء.
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _SunburstPainter(
-                    rotation: elapsed / 9000 * 2 * pi,
-                    alpha: 0.16 * dimT,
+            ),
+            _fadeIn(
+              SafeArea(
+                child: MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.2,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 12),
+                    child: Column(
+                      children: [
+                        _pill(),
+                        const SizedBox(height: 10),
+                        _title(),
+                        Expanded(child: _stage(still)),
+                        const SizedBox(height: 8),
+                        _resultSlot(still),
+                        const SizedBox(height: 14),
+                        _sideCards(),
+                        const SizedBox(height: 12),
+                        const Text(
+                          'العملة بتتقذف قدام الكل، وبتقع على نفس الوش '
+                          'في كل الشاشات',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.outline,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-              // شرر/جزيئات بتلمع.
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _SparklesPainter(elapsedMs: elapsed),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _pill() => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+    decoration: BoxDecoration(
+      color: AppColors.yellow,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        // المسافة الزيادة عشان النقطة ما تتقراش صفر.
+        'التصويت اتعادل  ·  ${arNum(widget.yesCount)} نعم '
+        'و${arNum(widget.noCount)} لا',
+        style: const TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w800,
+          color: AppColors.ink,
+        ),
+      ),
+    ),
+  );
+
+  Widget _title() => ValueListenableBuilder<bool>(
+    valueListenable: _settled,
+    builder: (context, settled, _) => FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Text(
+        settled ? 'العملة وقعت!' : 'العملة في الهوا!',
+        style: displayStyle(44, color: AppColors.yellow),
+      ),
+    ),
+  );
+
+  /// المساحة اللي العملة بتطير فيها فوق الإيد.
+  Widget _stage(bool still) {
+    // الوشوش ثابتة، بتتبني مرة وبتتلف بس كل فريم.
+    const monkeySide = RepaintBoundary(
+      key: ValueKey('coin-face-monkey'),
+      child: _CoinFace(monkey: true),
+    );
+    const bananaSide = RepaintBoundary(
+      key: ValueKey('coin-face-banana'),
+      child: _CoinFace(monkey: false),
+    );
+    const path = CustomPaint(painter: _PathPainter());
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final height = constraints.maxHeight;
+        // مقاس العملة وهي في الهوا؛ بتكبر لما تقع.
+        final air = max(40.0, min(142.0, height * 0.38));
+        const grown = 1.35;
+        final big = air * grown;
+        final handTop = height - _handSize.height;
+        final startY = handTop - air / 2 + 6;
+        final restY = min(startY, max(big / 2 + 4, height * 0.36));
+        final apexY = min(restY, air / 2 + 4);
+
+        return AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final elapsed = _elapsedMs;
+            final settled = elapsed >= trapCoinSpinMs;
+            // مع «تقليل الحركة» العملة مستنية على الإيد لحد وقت الوقوع.
+            final spinT = still
+                ? (settled ? 1.0 : 0.0)
+                : (elapsed / trapCoinSpinMs).clamp(0.0, 1.0);
+            final angle = trapCoinTossAngle(spinT, widget.resultMonkey);
+            final faceMonkey = trapCoinFaceMonkey(angle);
+            final midY = (startY + restY) / 2;
+            final y =
+                startY +
+                (restY - startY) * spinT -
+                trapCoinLiftFactor(spinT) * (midY - apexY);
+            final grow = Curves.easeInOut.transform(
+              ((spinT - 0.75) / 0.25).clamp(0.0, 1.0),
+            );
+            // نبضة واحدة قصيرة بعد الوقوع.
+            final settleT = ((elapsed - trapCoinSpinMs) / 450).clamp(0.0, 1.0);
+            final pulse = still ? 1.0 : 1 + 0.07 * sin(settleT * pi);
+            final scale = (1 / grown + (1 - 1 / grown) * grow) * pulse;
+            // نقرة الإيد في أول القذفة.
+            final flick = still || elapsed >= 320
+                ? 0.0
+                : sin(elapsed / 320 * pi);
+            final flying = !still && !settled;
+
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                if (flying) const Positioned.fill(child: path),
+                if (flying && elapsed > 250)
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: y - 68,
+                    height: 76,
+                    child: CustomPaint(painter: _ArcsPainter(big * scale / 2)),
+                  ),
+                Positioned(
+                  left: (width - _handSize.width) / 2,
+                  top: handTop - 14 * flick,
+                  child: CustomPaint(
+                    size: _handSize,
+                    painter: _HandPainter(flick),
+                  ),
                 ),
-              ),
-              SafeArea(
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final coinSize = min(constraints.maxWidth * 0.78, 430.0);
-                    return Column(
-                      children: [
-                        const SizedBox(height: 64),
-                        Opacity(
-                          opacity: dimT,
-                          child: const Text(
-                            'تعادل! العملة هتحسمها',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              fontSize: 34,
-                              fontWeight: FontWeight.w900,
-                              color: Color(0xFFFFE9B0),
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black54,
-                                  blurRadius: 6,
-                                  offset: Offset(0, 3),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Expanded(
-                          child: Center(
-                            child: Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                // توهج وحلقة ضوئية عند الاستقرار.
-                                if (settled)
-                                  Container(
-                                    width: coinSize * (1.05 + 0.35 * settleT),
-                                    height: coinSize * (1.05 + 0.35 * settleT),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: const Color(0xFFFFD76A)
-                                            .withValues(
-                                              alpha: 0.75 * (1 - settleT),
-                                            ),
-                                        width: 5,
-                                      ),
-                                      gradient: RadialGradient(
-                                        colors: [
-                                          const Color(0xFFFFC93C)
-                                              .withValues(alpha: 0.28),
-                                          const Color(0xFFFFC93C)
-                                              .withValues(alpha: 0),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                Transform.translate(
-                                  offset: Offset(0, lift),
-                                  child: Transform.scale(
-                                    scale: enterT * pulse,
-                                    child: Stack(
-                                      alignment: Alignment.center,
-                                      children: [
-                                        // سمك الحافة الدهبية المضلّعة
-                                        // بيبان والعملة في نص اللفة.
-                                        if (cosA.abs() < 0.3)
-                                          CustomPaint(
-                                            size: Size(
-                                              max(12, coinSize * 0.09),
-                                              coinSize * 0.99,
-                                            ),
-                                            painter: const _CoinEdgePainter(),
-                                          ),
-                                        Transform(
-                                          alignment: Alignment.center,
-                                          transform: Matrix4.identity()
-                                            ..setEntry(3, 2, 0.0012)
-                                            ..scaleByDouble(scaleX, 1, 1, 1),
-                                          // وش الموزة معكوس مسبقًا عشان
-                                          // يستقر باتجاهه الصح بعد اللف.
-                                          child: Transform.scale(
-                                            scaleX: faceMonkey ? 1 : -1,
-                                            child: Image.memory(
-                                              faceMonkey ? _monkey : _banana,
-                                              width: coinSize,
-                                              height: coinSize,
-                                              fit: BoxFit.contain,
-                                              gaplessPlayback: true,
-                                              filterQuality: FilterQuality.high,
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        // نص النتيجة بعد ما العملة تقع.
-                        SizedBox(
-                          height: 44,
-                          child: settled
-                              ? Opacity(
-                                  opacity: settleT,
-                                  child: Transform.translate(
-                                    offset: Offset(0, 10 * (1 - settleT)),
-                                    child: Text(
-                                      widget.resultMonkey
-                                          ? 'طلعت قرد! رجع يلعب 🐒'
-                                          : 'طلعت موزة! ما رجعش 🍌',
-                                      textAlign: TextAlign.center,
-                                      style: const TextStyle(
-                                        fontSize: 28,
-                                        fontWeight: FontWeight.w900,
-                                        color: Colors.white,
-                                        shadows: [
-                                          Shadow(
-                                            color: Colors.black54,
-                                            blurRadius: 6,
-                                            offset: Offset(0, 3),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              : null,
-                        ),
-                        Opacity(
-                          opacity: dimT,
-                          child: Column(
-                            children: [
-                              _capsule(
-                                'نعم: ${widget.yesCount} ، لا: ${widget.noCount}',
-                              ),
-                              const SizedBox(height: 10),
-                              _capsule('قرد: يرجع، موزة: ما يرجعش'),
-                            ],
-                          ),
-                        ),
-                        const SizedBox(height: 26),
-                      ],
-                    );
-                  },
+                Positioned(
+                  left: (width - big) / 2,
+                  top: y - big / 2,
+                  width: big,
+                  height: big,
+                  child: Transform.scale(
+                    scale: scale,
+                    child: _coin(
+                      angle,
+                      big,
+                      faceMonkey ? monkeySide : bananaSide,
+                      flip: !faceMonkey,
+                    ),
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            );
+          },
         );
       },
     );
   }
 
-  Widget _capsule(String text) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 8),
-    decoration: BoxDecoration(
-      color: AppColors.tealDark.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(999),
-      border: Border.all(color: const Color(0xFFFFD76A), width: 1.4),
-    ),
-    child: Text(
-      text,
-      style: const TextStyle(
-        color: Colors.white,
-        fontSize: 17,
-        fontWeight: FontWeight.bold,
+  /// سمك الحافة (بيبان وهي مايلة) وفوقه الوش مقلوب حوالين المحور
+  /// الأفقي. الوش التاني معكوس رأسيًا مسبقًا عشان يستقر مظبوط.
+  Widget _coin(double angle, double size, Widget face, {required bool flip}) {
+    final squash = cos(angle).abs();
+    final thickness = size * (0.04 + 0.07 * sin(angle).abs());
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        CustomPaint(painter: _EdgePainter(squash, thickness)),
+        Transform.translate(
+          offset: Offset(0, -thickness / 2),
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.rotationX(angle),
+            child: Transform.scale(scaleY: flip ? -1 : 1, child: face),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// مكان كارت النتيجة محجوز من الأول عشان مفيش حاجة تنط.
+  Widget _resultSlot(bool still) {
+    final monkey = widget.monkeyName;
+    final replier = widget.replierName;
+    final String detail;
+    if (!widget.resultMonkey) {
+      detail = 'الادعاء ما عدّاش، والجيم هيكمل من حيث وقف.';
+    } else if (monkey != null && replier != null) {
+      detail = 'الوقعة اتحسبت. $monkey راجع يلعب، و$replier لبس مكانه.';
+    } else {
+      detail = 'الوقعة اتحسبت والقرد راجع يلعب.';
+    }
+    final card = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      decoration: BoxDecoration(
+        color: AppColors.yellow,
+        borderRadius: BorderRadius.circular(20),
       ),
+      child: Row(
+        children: [
+          Text(widget.resultMonkey ? 'قرد!' : 'موزة!', style: displayStyle(36)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Text(
+              detail,
+              style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: AppColors.ink,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: _controller,
+      child: card,
+      builder: (context, child) {
+        final t = still
+            ? 1.0
+            : ((_elapsedMs - trapCoinSpinMs) / 300).clamp(0.0, 1.0);
+        return Visibility(
+          visible: _elapsedMs >= trapCoinSpinMs,
+          maintainSize: true,
+          maintainAnimation: true,
+          maintainState: true,
+          child: Opacity(opacity: t, child: child),
+        );
+      },
+    );
+  }
+
+  Widget _sideCards() => ValueListenableBuilder<bool>(
+    valueListenable: _settled,
+    builder: (context, settled, _) => Row(
+      children: [
+        Expanded(
+          child: _SideCard(
+            monkey: true,
+            winner: settled && widget.resultMonkey,
+          ),
+        ),
+        const SizedBox(width: 10),
+        Expanded(
+          child: _SideCard(
+            monkey: false,
+            winner: settled && !widget.resultMonkey,
+          ),
+        ),
+      ],
     ),
   );
 }
 
-class _SunburstPainter extends CustomPainter {
-  const _SunburstPainter({required this.rotation, required this.alpha});
-  final double rotation;
-  final double alpha;
+/// كارت «قرد / موزة» ومعناه، والكسبان بحدود صفرا.
+class _SideCard extends StatelessWidget {
+  const _SideCard({required this.monkey, required this.winner});
+
+  final bool monkey;
+  final bool winner;
 
   @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height * 0.46);
-    final radius = size.longestSide;
-    final paint = Paint()
-      ..color = const Color(0xFFFFD76A).withValues(alpha: alpha);
-    const rays = 12;
-    for (var i = 0; i < rays; i++) {
-      final a = rotation + i * 2 * pi / rays;
-      final path = Path()
-        ..moveTo(center.dx, center.dy)
-        ..lineTo(
-          center.dx + radius * cos(a - 0.055),
-          center.dy + radius * sin(a - 0.055),
-        )
-        ..lineTo(
-          center.dx + radius * cos(a + 0.055),
-          center.dy + radius * sin(a + 0.055),
-        )
-        ..close();
-      canvas.drawPath(path, paint);
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SunburstPainter old) =>
-      old.rotation != rotation || old.alpha != alpha;
-}
-
-class _SparklesPainter extends CustomPainter {
-  const _SparklesPainter({required this.elapsedMs});
-  final int elapsedMs;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rng = Random(42);
-    for (var i = 0; i < 46; i++) {
-      final x = rng.nextDouble() * size.width;
-      final y = rng.nextDouble() * size.height;
-      final phase = rng.nextDouble() * 2 * pi;
-      final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * sin(elapsedMs / 280 + phase));
-      final r = 1.4 + rng.nextDouble() * 2.6;
-      canvas.drawCircle(
-        Offset(x, y),
-        r,
-        Paint()
-          ..color = const Color(0xFFFFE29A).withValues(alpha: 0.75 * twinkle),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SparklesPainter old) => old.elapsedMs != elapsedMs;
-}
-
-/// حافة العملة الدهبية المضلّعة وهي في نص اللفة.
-class _CoinEdgePainter extends CustomPainter {
-  const _CoinEdgePainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect,
-      Radius.circular(size.width / 2),
+  Widget build(BuildContext context) {
+    return Semantics(
+      selected: winner,
+      child: Container(
+        key: ValueKey(monkey ? 'coin-card-monkey' : 'coin-card-banana'),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.brown,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: winner ? AppColors.yellow : _cardBorder,
+            width: AppDims.borderWidth,
+          ),
+        ),
+        child: Row(
+          children: [
+            SizedBox.square(dimension: 34, child: _CoinFace(monkey: monkey)),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    monkey ? 'قرد' : 'موزة',
+                    style: displayStyle(20, color: AppColors.creamLight),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      monkey ? 'يرجع يلعب' : 'ما يرجعش',
+                      style: const TextStyle(
+                        fontSize: 13,
+                        color: AppColors.cream,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
-    canvas.drawRRect(
-      rrect,
+  }
+}
+
+/// وش من وشّين العملة: دهب بحرف وحلقة جوه، وعليه القرد أو الموزة.
+class _CoinFace extends StatelessWidget {
+  const _CoinFace({required this.monkey});
+
+  final bool monkey;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      painter: const _DiscPainter(),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.biggest.shortestSide;
+          return Center(
+            child: monkey
+                ? MonkeyFace(size: size * 0.68)
+                : CustomPaint(
+                    size: Size.square(size * 0.6),
+                    painter: const _BananaPainter(),
+                  ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _DiscPainter extends CustomPainter {
+  const _DiscPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final r = size.shortestSide / 2;
+    canvas.drawCircle(center, r, Paint()..color = _rimLight);
+    canvas.drawCircle(center, r * 0.92, Paint()..color = AppColors.gold);
+    canvas.drawCircle(
+      center,
+      r * 0.78,
       Paint()
-        ..shader = const LinearGradient(
-          colors: [Color(0xFF9A6206), Color(0xFFFFE29A), Color(0xFFB97E0B)],
-        ).createShader(rect),
+        ..color = _rim
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = r * 0.06,
     );
-    canvas.save();
-    canvas.clipRRect(rrect);
-    final stripe = Paint()..color = const Color(0xFF8A5805);
-    for (var y = 0.0; y < size.height; y += 9) {
-      canvas.drawRect(Rect.fromLTWH(0, y, size.width, 3.4), stripe);
-    }
-    canvas.restore();
   }
 
   @override
-  bool shouldRepaint(_CoinEdgePainter old) => false;
+  bool shouldRepaint(_DiscPainter old) => false;
+}
+
+/// سمك العملة: بيضاوي غامق ممدود لتحت ورا الوش.
+class _EdgePainter extends CustomPainter {
+  const _EdgePainter(this.squash, this.thickness);
+
+  final double squash;
+  final double thickness;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    Rect oval(double dy) => Rect.fromCenter(
+      center: center.translate(0, dy),
+      width: size.width,
+      // وهي على حرفها بالظبط تفضل أطرافها مدوّرة.
+      height: max(size.height * squash, thickness),
+    );
+    final side = Paint()..color = _rimDark;
+    canvas.drawOval(oval(thickness / 2), side);
+    canvas.drawRect(
+      Rect.fromCenter(center: center, width: size.width, height: thickness),
+      side,
+    );
+    canvas.drawOval(oval(-thickness / 2), Paint()..color = _rim);
+  }
+
+  @override
+  bool shouldRepaint(_EdgePainter old) =>
+      old.squash != squash || old.thickness != thickness;
+}
+
+class _BananaPainter extends CustomPainter {
+  const _BananaPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.scale(size.width / 100, size.height / 100);
+    final body = Path()
+      ..moveTo(70, 10)
+      ..cubicTo(100, 45, 70, 98, 10, 76)
+      ..cubicTo(45, 72, 68, 48, 60, 16)
+      ..close();
+    canvas.drawPath(body, Paint()..color = AppColors.cream);
+    final line = Paint()
+      ..color = AppColors.brown
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(body, line);
+    canvas.drawLine(const Offset(65, 12), const Offset(63, 3), line);
+  }
+
+  @override
+  bool shouldRepaint(_BananaPainter old) => false;
+}
+
+/// مسار القذفة المنقّط من الإيد لفوق.
+class _PathPainter extends CustomPainter {
+  const _PathPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dot = Paint()..color = AppColors.outline.withValues(alpha: 0.55);
+    final x = size.width / 2;
+    for (var y = 40.0; y < size.height - _handSize.height; y += 10) {
+      canvas.drawCircle(Offset(x, y), 1.6, dot);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_PathPainter old) => false;
+}
+
+/// قوسين حركة على كل جنب والعملة طايرة.
+class _ArcsPainter extends CustomPainter {
+  const _ArcsPainter(this.radius);
+
+  /// نص قطر العملة دلوقتي، عشان الأقواس تفضل برا حرفها.
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    for (final (dx, height, alpha) in const [
+      (13.0, 44.0, 0.85),
+      (32.0, 66.0, 0.45),
+    ]) {
+      final paint = Paint()
+        ..color = AppColors.gold.withValues(alpha: alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.5
+        ..strokeCap = StrokeCap.round;
+      for (final side in const [-1, 1]) {
+        final rect = Rect.fromCenter(
+          center: center.translate(side * (radius + dx - 14), 0),
+          width: 28,
+          height: height,
+        );
+        canvas.drawArc(rect, side > 0 ? -1.1 : pi - 1.1, 2.2, false, paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArcsPainter old) => old.radius != radius;
+}
+
+const _handSize = Size(72, 92);
+
+/// إيد رافعة الإبهام؛ [flick] من صفر لواحد بيميل الإبهام وهو بينقر.
+class _HandPainter extends CustomPainter {
+  const _HandPainter(this.flick);
+
+  final double flick;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawOval(
+      const Rect.fromLTWH(4, 80, 64, 11),
+      Paint()..color = AppColors.brownEdge,
+    );
+    final skin = Paint()..color = AppColors.monkeyFace;
+    final line = Paint()
+      ..color = AppColors.monkeyFur
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+
+    canvas.save();
+    canvas.translate(38, 50);
+    canvas.rotate(0.12 - 0.5 * flick);
+    final thumb = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(-9, -47, 18, 58),
+      const Radius.circular(9),
+    );
+    canvas.drawRRect(thumb, skin);
+    canvas.drawRRect(thumb, line);
+    canvas.restore();
+
+    final fist = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(2, 41, 68, 44),
+      const Radius.circular(15),
+    );
+    canvas.drawRRect(fist, skin);
+    canvas.drawRRect(fist, line);
+    final crease = Paint()
+      ..color = AppColors.monkeyFur.withValues(alpha: 0.6)
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(12, 57), const Offset(56, 57), crease);
+    canvas.drawLine(const Offset(12, 70), const Offset(56, 70), crease);
+  }
+
+  @override
+  bool shouldRepaint(_HandPainter old) => old.flick != flick;
 }
