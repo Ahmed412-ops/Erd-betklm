@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/game_engine.dart';
-import '../app_theme.dart';
-import '../monkey_avatar.dart';
+import '../widgets/common.dart';
+import '../widgets/game_widgets.dart';
 
 class OnlineFinishedView extends StatelessWidget {
   const OnlineFinishedView({
@@ -18,54 +18,31 @@ class OnlineFinishedView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final winner = engine.winner;
     final standings = [...engine.players]
       ..sort((a, b) => a.quarters.compareTo(b.quarters));
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text(
-            '🏆',
-            style: TextStyle(fontSize: 72),
-            textAlign: TextAlign.center,
+    return WinnerView(
+      winnerName: winner?.name,
+      winnerColorIndex: winner?.id ?? 0,
+      standings: [
+        for (final p in standings)
+          StandingRow(
+            name: p.name,
+            quarters: p.quarters,
+            colorIndex: p.id,
+            isFullMonkey: p.isFullMonkey,
           ),
-          Text(
-            engine.winner == null
-                ? 'خلص الجيم'
-                : 'الفائز: ${engine.winner!.name}',
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-              fontWeight: FontWeight.bold,
-              color: AppColors.tealDark,
-            ),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 20),
-          for (final p in standings)
-            Card(
-              child: ListTile(
-                leading: MonkeyAvatar(quarters: p.quarters, size: 44),
-                title: Text(p.name),
-                subtitle: Text(
-                  p.isFullMonkey ? 'قرد كامل' : '${p.quarters} ربع',
-                ),
-                trailing: QuarterDots(quarters: p.quarters),
-              ),
-            ),
-          const SizedBox(height: 20),
-          if (isHost)
-            FilledButton.icon(
-              onPressed: onBackToLobby,
-              icon: const Icon(Icons.replay),
-              label: const Text('جيم تاني بنفس الشلة'),
-            )
-          else
-            const Text(
+      ],
+      countriesPlayed: engine.usedCountries.length,
+      // عدد مرات «أشك» مش محفوظ في حالة الغرفة.
+      challengesCount: null,
+      actions: isHost
+          ? ChunkyButton(label: 'جيم تاني بنفس الشلة', onPressed: onBackToLobby)
+          : const Text(
               'صاحب الغرفة يقدر يبدأ جيم تاني.',
               textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
-        ],
-      ),
     );
   }
 }

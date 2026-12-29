@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../data/countries_data.dart';
 import '../../engine/game_engine.dart';
-import '../../engine/normalize.dart';
 import '../../online/room_logic.dart';
 import '../app_theme.dart';
 import '../letters_display.dart';
-import '../monkey_avatar.dart';
+import '../widgets/avatars.dart';
+import '../widgets/common.dart';
+import '../widgets/game_widgets.dart';
 
 // ---------- اللعب ----------
 class OnlineGameView extends StatelessWidget {
@@ -32,308 +34,432 @@ class OnlineGameView extends StatelessWidget {
   final VoidCallback onChallenge;
   final ValueChanged<String?> onSubmitAnswer;
 
+  int get _myIndex => room.indexOfUid(myUid);
+  bool get _inChallenge => engine.phase == GamePhase.challenge;
+  bool get _myTurn => !_inChallenge && engine.current.id == _myIndex;
+  bool get _iAmOut => _myIndex >= 0 && engine.players[_myIndex].isFullMonkey;
+
   @override
   Widget build(BuildContext context) {
-    final myIndex = room.indexOfUid(myUid);
-    final inChallenge = engine.phase == GamePhase.challenge;
-    final myTurn = !inChallenge && engine.current.id == myIndex;
-    final iAmChallenged = inChallenge && engine.challengedId == myIndex;
     final now = DateTime.now().millisecondsSinceEpoch;
     final remainingMs = room.trapClaim != null
         ? room.trapClaim!.remainingMs
         : (room.deadlineMs - now).clamp(0, 1 << 31);
     final totalMs =
-        (inChallenge ? engine.challengeSeconds : engine.turnSeconds) * 1000;
+        (_inChallenge ? engine.challengeSeconds : engine.turnSeconds) * 1000;
+    final fraction = (remainingMs / totalMs).clamp(0.0, 1.0);
+    final seconds = (remainingMs / 1000).ceil();
 
+    return LayoutBuilder(
+      builder: (context, constraints) => _inChallenge
+          ? _challenge(constraints.maxHeight, fraction, seconds)
+          : _playing(constraints.maxHeight, fraction, seconds),
+    );
+  }
+
+  Widget _challenge(double height, double fraction, int seconds) {
+    final canAnswer = engine.challengedId == _myIndex;
     return Column(
       children: [
-        _playersStrip(room, engine),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Row(
-            children: [
-              const Icon(Icons.timer, size: 20),
-              const SizedBox(width: 8),
-              Expanded(
-                child: LinearProgressIndicator(
-                  value: (remainingMs / totalMs).clamp(0.0, 1.0),
-                  minHeight: 10,
-                  borderRadius: BorderRadius.circular(8),
-                  color: remainingMs <= 3000 ? Colors.red : AppColors.teal,
-                  backgroundColor: AppColors.teal.withValues(alpha: 0.15),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '${(remainingMs / 1000).ceil()} ث',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          inChallenge
-              ? '${engine.players[engine.challengerId!].name} شك في '
-                    '${engine.players[engine.challengedId!].name}!'
-              : myTurn
-              ? 'الدور عليك!'
-              : 'الدور على ${engine.current.name}',
-          style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-        ),
-        // حروف الكلمة ثابتة فوق الكيبورد على طول، بره أي تمرير،
-        // فما تتغطاش ولا تتقص في أي حالة (دوري/دور غيري/تحدي/شهادة).
-        Container(
-          width: double.infinity,
-          margin: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-          decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.65),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: AppColors.tealDark.withValues(alpha: 0.15),
-            ),
-          ),
-          child: _lettersDisplay(engine.letters),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: _lastEventText(room, engine),
-        ),
         Expanded(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-              children: [
-                if (myIndex >= 0 &&
-                    engine.players[myIndex].isFullMonkey &&
-                    !inChallenge &&
-                    room.trapClaim == null) ...[
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: onClaimTrap,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: Colors.deepOrange.shade700,
-                    ),
-                    icon: const Icon(Icons.record_voice_over),
-                    label: const Text('وقعته! رد عليا 🐒'),
-                  ),
-                ],
-                if (inChallenge) ...[
-                  const SizedBox(height: 16),
-                  _challengePanel(room, engine, iAmChallenged),
-                ],
-              ],
-            ),
+          child: ChallengePanel(
+            challengerName: engine.players[engine.challengerId!].name,
+            challengedName: engine.players[engine.challengedId!].name,
+            letters: engine.letters,
+            fraction: fraction,
+            seconds: seconds,
+            canAnswer: canAnswer,
+            controller: answerController,
+            onSubmit: onSubmitAnswer,
+            onGiveUp: () => onSubmitAnswer(null),
           ),
         ),
-        if (engine.fullMonkeys.isNotEmpty)
+        // التحذير ما ياخدش من مكان خانة الرد وزراريها.
+        if (_showWarning && height >= (canAnswer ? 600 : 440))
           const Padding(
-            padding: EdgeInsets.fromLTRB(16, 4, 16, 6),
-            child: Text(
-              '🐒 القرد الكامل بيتكلم... لو رديت عليه هيوقعك ويرجع مكانك!',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.black54, fontSize: 13),
-            ),
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+            child: _MonkeyWarning(),
           ),
-        // أثناء تصويت الوقعة اللعب واقف، فالكيبورد يختفي
-        // عشان سؤال التصويت وزراريه يبانوا بالكامل.
-        if (!inChallenge && room.trapClaim == null)
-          _keyboard(room, engine, myTurn),
       ],
     );
   }
 
-  Widget _lastEventText(RoomData room, GameEngine engine) {
-    final event = room.engineJson?['lastEvent'] as Map?;
-    if (event == null) return const SizedBox.shrink();
-    String nameOf(Object? id) =>
-        id == null ? '' : engine.players[(id as num).toInt()].name;
-    final text = switch (event['type']) {
-      'countryClosed' =>
-        '🎯 ${nameOf(event['actorId'])} قفّل «${event['country']}» '
-            'و${nameOf(event['targetId'])} لبس ربع!',
-      'timeout' => '⏰ وقت ${nameOf(event['actorId'])} خلص ولبس ربع!',
-      'challengeAnswered' =>
-        '😏 الشك كان غلط، الدولة كانت «${event['country']}» '
-            'و${nameOf(event['targetId'])} لبس ربع!',
-      'challengeFailed' =>
-        '🕵️ الشك في محله، ${nameOf(event['targetId'])} لبس ربع!',
-      'monkeyTrap' =>
-        '🐒 ${nameOf(event['targetId'])} رد على القرد ${nameOf(event['actorId'])} '
-            'فوقع ورجع القرد مكانه!',
-      _ => '',
-    };
-    if (text.isEmpty) return const SizedBox.shrink();
-    return Text(
-      text,
-      textAlign: TextAlign.center,
-      style: const TextStyle(fontWeight: FontWeight.bold),
-    );
-  }
-
-  Widget _playersStrip(RoomData room, GameEngine engine) {
-    return SizedBox(
-      height: 116,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        itemCount: engine.players.length,
-        itemBuilder: (context, i) {
-          final p = engine.players[i];
-          final rp = room.players[i];
-          final isCurrent =
-              engine.phase == GamePhase.playing && engine.current.id == p.id;
-          return Container(
-            width: 84,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: isCurrent
-                  ? AppColors.orange.withValues(alpha: 0.18)
-                  : Colors.white.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isCurrent ? AppColors.orange : Colors.transparent,
-                width: 2,
+  Widget _playing(double height, double fraction, int seconds) {
+    // أثناء تصويت الوقعة اللعب واقف، فالكيبورد يختفي
+    // عشان سؤال التصويت وزراريه يبانوا بالكامل.
+    final paused = room.trapClaim != null;
+    final compact = height < (paused ? 400 : (_iAmOut ? 560 : 690));
+    return Column(
+      children: [
+        PlayersStrip(
+          currentIndex: engine.currentIndex,
+          tiles: [
+            for (final (i, p) in engine.players.indexed)
+              PlayerTile(
+                name: p.name,
+                quarters: p.quarters,
+                colorIndex: i,
+                isCurrent: engine.current.id == p.id,
+                isFullMonkey: p.isFullMonkey,
+                speaking: speakingUids.contains(room.players[i].uid),
+                left: room.players[i].left,
               ),
+          ],
+        ),
+        SizedBox(height: compact ? 6 : 16),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppDims.screenPadding,
             ),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Opacity(
-                  opacity: p.isFullMonkey ? 0.55 : 1,
-                  child: MonkeyAvatar(
-                    quarters: p.quarters,
-                    size: 44,
-                    isCurrent: isCurrent,
+                // حروف الكلمة ثابتة فوق الكيبورد على طول، بره أي تمرير،
+                // فما تتغطاش ولا تتقص في أي حالة (دوري/دور غيري/شهادة):
+                // لو المكان ضاق الوسط كله بيصغر.
+                Flexible(child: _middle(compact, fraction, seconds)),
+                if (!paused && !_iAmOut) ...[
+                  SizedBox(height: compact ? 6 : 18),
+                  ChunkyButton(
+                    label: 'أشك!',
+                    icon: Icons.search_rounded,
+                    style: ChunkyStyle.danger,
+                    height: compact ? 48 : 60,
+                    onPressed: _myTurn && engine.canChallenge
+                        ? onChallenge
+                        : null,
                   ),
-                ),
-                Text(
-                  '${speakingUids.contains(rp.uid) ? '🎙️ ' : ''}'
-                  '${p.name}${rp.left ? ' 🚪' : ''}${p.isFullMonkey ? ' 🐒' : ''}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                QuarterDots(quarters: p.quarters),
+                ],
               ],
             ),
-          );
-        },
-      ),
+          ),
+        ),
+        if (!paused)
+          Padding(
+            padding: EdgeInsets.fromLTRB(
+              AppDims.screenPadding,
+              compact ? 6 : 8,
+              AppDims.screenPadding,
+              4,
+            ),
+            // القرد الكامل مالوش دور، فمكان الكيبورد بيبقى للوقعة.
+            child: _iAmOut
+                ? _MonkeyPanel(onClaimTrap: onClaimTrap)
+                : LetterKeyboard(enabled: _myTurn, onLetter: onLetter),
+          ),
+      ],
     );
   }
 
-  Widget _lettersDisplay(String letters) =>
-      LettersDisplay(letters: letters, big: true);
-
-  Widget _challengePanel(RoomData room, GameEngine engine, bool iAmChallenged) {
-    final challenged = engine.players[engine.challengedId!];
-    return Card(
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Text(
-              'يا ${challenged.name}، قول دولة بتبدأ بـ«${engine.letters}» '
-              'في ${engine.challengeSeconds} ثانية!',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            if (!iAmChallenged)
-              const Text('مستنيين الرد... 🤔')
-            else ...[
-              TextField(
-                controller: answerController,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (v) => onSubmitAnswer(v),
-                decoration: const InputDecoration(
-                  labelText: 'اسم الدولة',
-                  border: OutlineInputBorder(),
+  /// كارت الدور والحروف وآخر حدث، بيصغروا سوا لو المكان ضاق.
+  Widget _middle(bool compact, double fraction, int seconds) {
+    final title = _myTurn ? 'الدور عليك!' : 'الدور على ${engine.current.name}';
+    final lastPlayer = engine.lastPlayerId;
+    final subtitle = room.trapClaim != null
+        ? 'اللعب واقف لحد ما الوقعة تتحسم'
+        : _myTurn
+        ? (engine.canChallenge && lastPlayer != null
+              ? 'زوّد حرف... أو اشك في ${engine.players[lastPlayer].name}'
+              : 'ابدأ كلمة جديدة بأي حرف')
+        : _iAmOut
+        ? 'انت بره الأدوار، بس تقدر تتكلم'
+        : 'استنى دورك';
+    final event = _lastEvent();
+    final gap = compact ? 6.0 : 14.0;
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: constraints.maxWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (compact)
+                _SlimTurnCard(
+                  title: title,
+                  subtitle: subtitle,
+                  fraction: fraction,
+                  seconds: seconds,
+                )
+              else
+                TurnCard(
+                  title: title,
+                  subtitle: subtitle,
+                  fraction: fraction,
+                  seconds: seconds,
                 ),
+              SizedBox(height: compact ? 6 : 24),
+              LettersDisplay(
+                letters: engine.letters,
+                big: !compact,
+                // الحدث بييجي مع كلمة فاضية، فعلى الشاشة القصيرة سطره
+                // بياخد مكان بلاطة «؟» بدل ما الكل يصغر.
+                showNext: !(compact && event != null),
               ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => onSubmitAnswer(answerController.text),
-                      child: const Text('دي الدولة'),
-                    ),
+              SizedBox(height: gap),
+              if (event != null)
+                _EventStrip(event: event, compact: compact)
+              else if (!compact)
+                Text(
+                  _playedText(),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.inkSoft,
+                    fontSize: 14,
+                    height: 1.5,
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => onSubmitAnswer(null),
-                      child: const Text('مش عارف'),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              if (_showWarning) ...[
+                SizedBox(height: compact ? 2 : 8),
+                const _MonkeyWarning(),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _keyboard(RoomData room, GameEngine engine, bool myTurn) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-      decoration: BoxDecoration(
-        color: AppColors.tealDark.withValues(alpha: 0.06),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+  /// التحذير للي لسه بيلعبوا؛ القرد نفسه عنده لوحته.
+  bool get _showWarning => engine.fullMonkeys.isNotEmpty && !_iAmOut;
+
+  String _playedText() {
+    final last = engine.lastPlayerId;
+    // الصفر العربي (٠) شبه النقطة، فبنكتبه كلام.
+    final played = engine.usedCountries.isEmpty
+        ? 'لسه مفيش دول اتلعبت'
+        : 'دول اتلعبت ${arNum(engine.usedCountries.length)} '
+              'من ${arNum(allCountries.length)}';
+    return last == null || engine.letters.isEmpty
+        ? played
+        : 'آخر حرف «${engine.letters.characters.last}» من '
+              '${engine.players[last].name} · $played';
+  }
+
+  ({String text, IconData icon, Color accent})? _lastEvent() {
+    final event = room.engineJson?['lastEvent'] as Map?;
+    if (event == null) return null;
+    String nameOf(Object? id) =>
+        id == null ? '' : engine.players[(id as num).toInt()].name;
+    final actor = nameOf(event['actorId']);
+    final target = nameOf(event['targetId']);
+    return switch (event['type']) {
+      'countryClosed' => (
+        text: '$actor قفّل «${event['country']}» و$target لبس ربع!',
+        icon: Icons.flag_rounded,
+        accent: AppColors.coral,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+      'timeout' => (
+        text: 'وقت $actor خلص ولبس ربع!',
+        icon: Icons.timer_rounded,
+        accent: AppColors.coral,
+      ),
+      'challengeAnswered' => (
+        text:
+            'الشك كان غلط، الدولة كانت «${event['country']}» '
+            'و$target لبس ربع!',
+        icon: Icons.check_rounded,
+        accent: AppColors.green,
+      ),
+      'challengeFailed' => (
+        text: 'الشك في محله، $target لبس ربع!',
+        icon: Icons.search_rounded,
+        accent: AppColors.coral,
+      ),
+      'monkeyTrap' => (
+        text: '$target رد على القرد $actor فوقع ورجع القرد مكانه!',
+        icon: Icons.chat_bubble_rounded,
+        accent: AppColors.green,
+      ),
+      _ => null,
+    };
+  }
+}
+
+/// [TurnCard] أرفع للشاشات القصيرة: راس الغرفة وشريط الصوت
+/// واخدين من الطول.
+class _SlimTurnCard extends StatelessWidget {
+  const _SlimTurnCard({
+    required this.title,
+    required this.subtitle,
+    required this.fraction,
+    required this.seconds,
+  });
+
+  final String title;
+  final String subtitle;
+  final double fraction;
+  final int seconds;
+
+  @override
+  Widget build(BuildContext context) {
+    return CreamCard(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+      child: Row(
+        spacing: 12,
         children: [
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: keyboardLetters.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 1.15,
-            ),
-            itemBuilder: (context, i) {
-              final letter = keyboardLetters[i];
-              return FilledButton(
-                onPressed: myTurn ? () => onLetter(letter) : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.tealDark,
-                  padding: EdgeInsets.zero,
-                  textStyle: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
+          TimerRing(fraction: fraction, seconds: seconds, size: 42),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    height: 1.4,
                   ),
                 ),
-                child: Text(letter),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: myTurn && engine.canChallenge ? onChallenge : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade700,
-              ),
-              icon: const Icon(Icons.search),
-              label: const Text('أشك!'),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.inkSoft,
+                    fontSize: 13,
+                    height: 1.4,
+                  ),
+                ),
+              ],
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// آخر حدث في الجيم، بأيقونة ولون إعلانات المحلي.
+class _EventStrip extends StatelessWidget {
+  const _EventStrip({required this.event, required this.compact});
+
+  final ({String text, IconData icon, Color accent}) event;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final iconBox = compact ? 24.0 : 30.0;
+    return CreamCard(
+      padding: EdgeInsets.symmetric(horizontal: 10, vertical: compact ? 3 : 7),
+      child: Row(
+        spacing: 10,
+        children: [
+          Container(
+            width: iconBox,
+            height: iconBox,
+            decoration: BoxDecoration(
+              color: event.accent,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Icon(
+              event.icon,
+              size: iconBox * .65,
+              color: contentOn(event.accent),
+            ),
+          ),
+          Expanded(
+            child: Text(
+              event.text,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: compact ? 13 : 14,
+                fontWeight: FontWeight.w700,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MonkeyWarning extends StatelessWidget {
+  const _MonkeyWarning();
+
+  @override
+  Widget build(BuildContext context) {
+    return const FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        spacing: 6,
+        children: [
+          ExcludeSemantics(child: MonkeyFace(size: 22, talking: true)),
+          Text(
+            'القرد الكامل بيتكلم... لو رديت عليه هيوقعك ويرجع مكانك!',
+            maxLines: 1,
+            style: TextStyle(
+              color: AppColors.inkSoft,
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              height: 1.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// مكان الكيبورد للقرد الكامل: راسه وزرار الوقعة.
+class _MonkeyPanel extends StatelessWidget {
+  const _MonkeyPanel({required this.onClaimTrap});
+
+  final VoidCallback onClaimTrap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          spacing: 14,
+          children: [
+            const ExcludeSemantics(child: MonkeyBadge(size: 96, talking: true)),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'انت بقيت قرد كامل',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      height: 1.4,
+                    ),
+                  ),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('القرد بيتكلم.', style: displayStyle(30)),
+                  ),
+                  const Text(
+                    'استفزهم، ولو حد رد عليك ترجع اللعب',
+                    style: TextStyle(
+                      color: AppColors.inkSoft,
+                      fontSize: 14,
+                      height: 1.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        ChunkyButton(
+          label: 'وقعته! رد عليا',
+          icon: Icons.chat_bubble_outline_rounded,
+          onPressed: onClaimTrap,
+        ),
+      ],
     );
   }
 }

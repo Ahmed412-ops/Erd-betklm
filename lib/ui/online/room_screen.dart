@@ -14,6 +14,7 @@ import '../../audio/game_audio.dart';
 import '../app_theme.dart';
 import '../trap_coin.dart';
 import '../widgets/common.dart';
+import '../widgets/monkey_claim.dart';
 import 'claim_banner.dart';
 import 'lobby_view.dart';
 import 'online_finished_view.dart';
@@ -311,36 +312,25 @@ class _RoomScreenState extends State<RoomScreen> {
         if (!room.players[i].isBot &&
             !room.players[i].left &&
             engine.players[i].isActive)
-          room.players[i],
+          (
+            uid: room.players[i].uid,
+            target: ClaimTarget(
+              name: room.players[i].name,
+              quarters: engine.players[i].quarters,
+              colorIndex: i,
+            ),
+          ),
     ];
     if (targets.isEmpty) return;
-    final chosen = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('وقعته! مين رد عليك؟ 🐒'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text(
-              'اختار اللي رد عليك، وباقي اللي في الغرفة هيصوّتوا: '
-              'الأغلبية تحسم، ولو تعادلت الأصوات العملة تحسمها: '
-              'قرد يعني ترجع تلعب، وموزة يعني ما ترجعش.',
-            ),
-            const SizedBox(height: 12),
-            for (final target in targets)
-              ListTile(
-                leading: const Icon(Icons.record_voice_over),
-                title: Text(target.name),
-                onTap: () => Navigator.pop(context, target.uid),
-              ),
-          ],
+    final chosen = await Navigator.of(context).push(
+      MaterialPageRoute<String>(
+        fullscreenDialog: true,
+        builder: (context) => OnlineClaimPage(
+          monkeyName: room.playerByUid(_uid)?.name ?? widget.myName,
+          targets: [for (final t in targets) t.target],
+          onClose: () => Navigator.pop(context),
+          onConfirm: (i) => Navigator.pop(context, targets[i].uid),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('إلغاء'),
-          ),
-        ],
       ),
     );
     if (chosen != null) {
@@ -373,6 +363,8 @@ class _RoomScreenState extends State<RoomScreen> {
                 noCount: room.trapClaim!.noCount,
                 phaseExpiresMs: room.trapClaim!.phaseExpiresMs,
                 totalMs: trapCoinFlipMs,
+                monkeyName: room.playerByUid(room.trapClaim!.monkeyUid)?.name,
+                replierName: room.playerByUid(room.trapClaim!.replierUid)?.name,
               ),
           ],
         );
@@ -397,16 +389,24 @@ class _RoomScreenState extends State<RoomScreen> {
       onStart: () => _voice.start(),
       onToggleMute: () => _voice.toggleMute(),
     );
+    final error = _error == null
+        ? null
+        : RoomErrorCard(
+            message: _error!,
+            onDismiss: () => setState(() => _error = null),
+          );
+    final playing = room.status == RoomStatus.playing;
+    // وقت كتابة رد «أشك» كيبورد الموبايل واخد نص الشاشة، فالراس
+    // وشريط الصوت بيستخبوا عشان الحروف والخانة يفضلوا باينين.
+    final typing = playing && MediaQuery.viewInsetsOf(context).bottom > 0;
     return Column(
       children: [
         // اللوبي ليه راس خاص بيه.
-        if (!lobby) header,
-        if (_error != null)
-          RoomErrorCard(
-            message: _error!,
-            onDismiss: () => setState(() => _error = null),
-          ),
+        if (!lobby && !typing) header,
+        if (error != null && !playing) error,
         Expanded(
+          // المفتاح بيحافظ على خانة الرد (والتركيز) لما الراس يستخبى.
+          key: const ValueKey('room-body'),
           child: switch (room.status) {
             RoomStatus.lobby => LobbyView(
               room: room,
@@ -423,7 +423,14 @@ class _RoomScreenState extends State<RoomScreen> {
               onSetReady: (ready) =>
                   _guard(() => widget.service.setReady(widget.code, ready)),
             ),
-            RoomStatus.playing => _gameView(room),
+            // الخطأ فوق البورد مش جنبه، فالحروف ما بتصغرش بسببه.
+            RoomStatus.playing => Stack(
+              children: [
+                Positioned.fill(child: _gameView(room)),
+                if (error != null)
+                  Positioned(top: 0, left: 0, right: 0, child: error),
+              ],
+            ),
             RoomStatus.finished => OnlineFinishedView(
               engine: room.engine(_bank),
               isHost: _isHost,
@@ -440,7 +447,7 @@ class _RoomScreenState extends State<RoomScreen> {
             onVote: (yes) =>
                 _guard(() => widget.service.voteVoiceTrap(widget.code, yes)),
           ),
-        if (!lobby)
+        if (!lobby && !typing)
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
             child: voiceBar,
@@ -477,6 +484,60 @@ class _RoomScreenState extends State<RoomScreen> {
     _answerController.clear();
     _guard(
       () => widget.service.move(widget.code, AnswerMove(answer), room.version),
+    );
+  }
+}
+
+/// صفحة «وقعته!» للقرد الكامل: مين رد عليه، وتحت الزرار شرح
+/// التصويت والعملة.
+class OnlineClaimPage extends StatelessWidget {
+  const OnlineClaimPage({
+    super.key,
+    required this.monkeyName,
+    required this.targets,
+    required this.onClose,
+    required this.onConfirm,
+  });
+
+  final String monkeyName;
+  final List<ClaimTarget> targets;
+  final VoidCallback onClose;
+
+  /// بياخد مكان اللاعب المختار في [targets].
+  final ValueChanged<int> onConfirm;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: MonkeyClaimPicker(
+                monkeyName: monkeyName,
+                targets: targets,
+                initialTarget: null,
+                onClose: onClose,
+                onConfirm: onConfirm,
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 0, 20, 14),
+              child: Text(
+                'باقي اللي في الغرفة هيصوّتوا والأغلبية تحسم. لو الأصوات '
+                'تعادلت العملة تحسمها: قرد يعني ترجع تلعب، '
+                'وموزة يعني ما ترجعش.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: AppColors.inkSoft,
+                  fontSize: 14,
+                  height: 1.5,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -547,6 +608,7 @@ class RoomErrorCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
       child: CreamCard(
+        borderColor: AppColors.coralDark,
         padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 4),
         child: Row(
           spacing: 10,
