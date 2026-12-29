@@ -11,6 +11,7 @@ Future<void> pumpAt(
   String letters, {
   required bool big,
   double width = 360,
+  bool showNext = false,
 }) async {
   tester.view.physicalSize = Size(width, 640);
   tester.view.devicePixelRatio = 1;
@@ -20,7 +21,7 @@ Future<void> pumpAt(
       home: Scaffold(
         body: Padding(
           padding: const EdgeInsets.all(16),
-          child: LettersDisplay(letters: letters, big: big),
+          child: LettersDisplay(letters: letters, big: big, showNext: showNext),
         ),
       ),
     ),
@@ -52,7 +53,7 @@ void main() {
     );
   }
 
-  testWidgets('آخر حرف مميز بالبرتقالي والباقي غامق', (tester) async {
+  testWidgets('آخر حرف مميز بالمرجاني والباقي غامق', (tester) async {
     await pumpAt(tester, 'مصر', big: false);
 
     BoxDecoration decorationOf(int i) =>
@@ -61,9 +62,23 @@ void main() {
                 .decoration!
             as BoxDecoration;
 
-    expect(decorationOf(2).color, AppColors.orange);
-    expect(decorationOf(0).color, AppColors.tealDark);
-    expect(decorationOf(1).color, AppColors.tealDark);
+    expect(decorationOf(2).color, AppColors.coral);
+    expect(decorationOf(0).color, AppColors.ink);
+    expect(decorationOf(1).color, AppColors.ink);
+  });
+
+  testWidgets('بلاطة الحرف الجاي في نفس الصف مع أطول كلمة', (tester) async {
+    await pumpAt(tester, longest, big: true, showNext: true);
+
+    final last = tester.getRect(
+      find.byKey(ValueKey('built-letter-${longest.length - 1}')),
+    );
+    final next = tester.getRect(find.byKey(const ValueKey('next-letter')));
+    expect(next.top, last.top);
+    expect(next.size, last.size);
+    expect(next.right, lessThanOrEqualTo(last.left));
+    expect(next.left, greaterThanOrEqualTo(16 - 0.01));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('كلمة قصيرة بالحجم الكامل من غير تصغير', (tester) async {
