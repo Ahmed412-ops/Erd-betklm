@@ -29,7 +29,7 @@ class AppColors {
   static const coralEdge = Color(0xFFA0321A);
 
   /// نص أحمر على الأصفر أو الكريمي.
-  static const coralDark = Color(0xFFB02E18);
+  static const coralDark = Color(0xFF9E2814);
 
   static const green = Color(0xFF1B6440);
   static const violet = Color(0xFF573ACA);

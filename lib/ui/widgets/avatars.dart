@@ -248,6 +248,9 @@ class PlayerTile extends StatelessWidget {
 
   static const _avatarSize = 46.0;
 
+  /// أقل من كده الاسم الباهت تباينه على الأصفر بيقل عن 4.5.
+  static const fadedNameOpacity = .7;
+
   @override
   Widget build(BuildContext context) {
     final faded = isFullMonkey || left;
@@ -324,7 +327,7 @@ class PlayerTile extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Opacity(
-              opacity: faded ? .65 : 1,
+              opacity: faded ? fadedNameOpacity : 1,
               child: Text(
                 name,
                 maxLines: 1,
