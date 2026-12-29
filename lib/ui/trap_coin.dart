@@ -344,7 +344,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
     if (!widget.resultMonkey) {
       detail = 'الادعاء ما عدّاش، والجيم هيكمل من حيث وقف.';
     } else if (monkey != null && replier != null) {
-      detail = 'الوقعة اتحسبت. $monkey راجع يلعب، و$replier لبس مكانه.';
+      detail = 'الوقعة اتحسبت. $monkey راجع يلعب بـ٣ أرباع، و$replier لبس ربع.';
     } else {
       detail = 'الوقعة اتحسبت والقرد راجع يلعب.';
     }
