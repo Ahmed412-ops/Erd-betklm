@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'app_theme.dart';
@@ -33,7 +34,7 @@ const _rimLight = Color(0xFFFFDD75);
 const _cardBorder = Color(0xFF6B4715);
 
 /// عملة التعادل على الشاشة كاملة عند الكل: خلفية غامقة بتغطي
-/// البورد، والعملة الدهبية بتتقذف من الإيد وبتتقلب حوالين محورها
+/// البورد، والعملة الدهبية القرد بيحدفها وبتتقلب حوالين محورها
 /// الأفقي، وتقع على الوش المحسوم في حالة الغرفة: قرد يعني القرد
 /// يرجع يلعب، وموزة يعني ما يرجعش، من غير اختيار للمدعي. اللي
 /// يدخل متأخر أو يعمل refresh يشوف الأنيميشن بيكمل من حيث وصل
@@ -133,6 +134,16 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
     return Positioned.fill(
+      // الخلفية غامقة، فساعة الموبايل والبطارية لازم يبقوا فاتحين.
+      child: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light,
+        child: _content(still),
+      ),
+    );
+  }
+
+  Widget _content(bool still) {
+    return SizedBox.expand(
       // الطبقة برا الـ Scaffold، فمحتاجة Material عشان ستايل النص.
       child: Material(
         type: MaterialType.transparency,
@@ -217,7 +228,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
     ),
   );
 
-  /// المساحة اللي العملة بتطير فيها فوق الإيد.
+  /// المساحة اللي العملة بتطير فيها فوق القرد.
   Widget _stage(bool still) {
     // الوشوش ثابتة، بتتبني مرة وبتتلف بس كل فريم.
     const monkeySide = RepaintBoundary(
@@ -228,7 +239,6 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
       key: ValueKey('coin-face-banana'),
       child: _CoinFace(monkey: false),
     );
-    const path = CustomPaint(painter: _PathPainter());
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -238,8 +248,11 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
         final air = max(40.0, min(142.0, height * 0.38));
         const grown = 1.35;
         final big = air * grown;
-        final handTop = height - _handSize.height;
-        final startY = handTop - air / 2 + 6;
+        // القرد بيصغر على الشاشات القصيرة عشان العملة تلاقي مكان تطير.
+        final thrower = _throwerSize * (height / 300).clamp(0.6, 1.0);
+        final throwerTop = height - thrower.height;
+        final startY = throwerTop - air / 2 + thrower.height * .2;
+        final path = CustomPaint(painter: _PathPainter(throwerTop));
         final restY = min(startY, max(big / 2 + 4, height * 0.36));
         final apexY = min(restY, air / 2 + 4);
 
@@ -248,7 +261,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
           builder: (context, _) {
             final elapsed = _elapsedMs;
             final settled = elapsed >= trapCoinSpinMs;
-            // مع «تقليل الحركة» العملة مستنية على الإيد لحد وقت الوقوع.
+            // مع «تقليل الحركة» العملة مستنية فوق القرد لحد وقت الوقوع.
             final spinT = still
                 ? (settled ? 1.0 : 0.0)
                 : (elapsed / trapCoinSpinMs).clamp(0.0, 1.0);
@@ -266,7 +279,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
             final settleT = ((elapsed - trapCoinSpinMs) / 450).clamp(0.0, 1.0);
             final pulse = still ? 1.0 : 1 + 0.07 * sin(settleT * pi);
             final scale = (1 / grown + (1 - 1 / grown) * grow) * pulse;
-            // نقرة الإيد في أول القذفة.
+            // كفوف القرد بترتفع في أول القذفة.
             final flick = still || elapsed >= 320
                 ? 0.0
                 : sin(elapsed / 320 * pi);
@@ -275,7 +288,7 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
             return Stack(
               clipBehavior: Clip.none,
               children: [
-                if (flying) const Positioned.fill(child: path),
+                if (flying) Positioned.fill(child: path),
                 if (flying && elapsed > 250)
                   Positioned(
                     left: 0,
@@ -285,12 +298,11 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
                     child: CustomPaint(painter: _ArcsPainter(big * scale / 2)),
                   ),
                 Positioned(
-                  left: (width - _handSize.width) / 2,
-                  top: handTop - 14 * flick,
-                  child: CustomPaint(
-                    size: _handSize,
-                    painter: _HandPainter(flick),
-                  ),
+                  left: (width - thrower.width) / 2,
+                  top: throwerTop - 8 * flick,
+                  width: thrower.width,
+                  height: thrower.height,
+                  child: _Thrower(lift: flick, excited: flying),
                 ),
                 Positioned(
                   left: (width - big) / 2,
@@ -573,21 +585,23 @@ class _BananaPainter extends CustomPainter {
   bool shouldRepaint(_BananaPainter old) => false;
 }
 
-/// مسار القذفة المنقّط من الإيد لفوق.
+/// مسار القذفة المنقّط من القرد لفوق.
 class _PathPainter extends CustomPainter {
-  const _PathPainter();
+  const _PathPainter(this.bottom);
+
+  final double bottom;
 
   @override
   void paint(Canvas canvas, Size size) {
     final dot = Paint()..color = AppColors.outline.withValues(alpha: 0.55);
     final x = size.width / 2;
-    for (var y = 40.0; y < size.height - _handSize.height; y += 10) {
+    for (var y = 40.0; y < bottom; y += 10) {
       canvas.drawCircle(Offset(x, y), 1.6, dot);
     }
   }
 
   @override
-  bool shouldRepaint(_PathPainter old) => false;
+  bool shouldRepaint(_PathPainter old) => old.bottom != bottom;
 }
 
 /// قوسين حركة على كل جنب والعملة طايرة.
@@ -624,52 +638,81 @@ class _ArcsPainter extends CustomPainter {
   bool shouldRepaint(_ArcsPainter old) => old.radius != radius;
 }
 
-const _handSize = Size(72, 92);
+const _throwerSize = Size(168, 112);
 
-/// إيد رافعة الإبهام؛ [flick] من صفر لواحد بيميل الإبهام وهو بينقر.
-class _HandPainter extends CustomPainter {
-  const _HandPainter(this.flick);
+/// القرد اللي بيحدف العملة بكفوفه الاتنين المفتوحين.
+/// [lift] من صفر لواحد بيرفع الكفوف وقت الحدفة.
+class _Thrower extends StatelessWidget {
+  const _Thrower({required this.lift, required this.excited});
 
-  final double flick;
+  final double lift;
+  final bool excited;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    child: SizedBox.fromSize(
+      size: _throwerSize,
+      child: CustomPaint(
+        painter: _ThrowerBodyPainter(lift),
+        child: Align(
+          alignment: const Alignment(0, .1),
+          child: MonkeyFace(size: 92, talking: excited),
+        ),
+      ),
+    ),
+  );
+}
+
+/// جسم القرد ودراعاته وكفوفه، والوش بيترسم فوقهم.
+class _ThrowerBodyPainter extends CustomPainter {
+  const _ThrowerBodyPainter(this.lift);
+
+  final double lift;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final center = size.width / 2;
+    final fur = Paint()..color = AppColors.monkeyFur;
+    final skin = Paint()..color = AppColors.monkeyFace;
     canvas.drawOval(
-      const Rect.fromLTWH(4, 80, 64, 11),
+      Rect.fromCenter(
+        center: Offset(center, size.height - 5),
+        width: 104,
+        height: 10,
+      ),
       Paint()..color = AppColors.brownEdge,
     );
-    final skin = Paint()..color = AppColors.monkeyFace;
-    final line = Paint()
+    canvas.drawRRect(
+      RRect.fromLTRBAndCorners(
+        center - 34,
+        72,
+        center + 34,
+        size.height - 4,
+        topLeft: const Radius.circular(24),
+        topRight: const Radius.circular(24),
+        bottomLeft: const Radius.circular(14),
+        bottomRight: const Radius.circular(14),
+      ),
+      fur,
+    );
+    final arm = Paint()
       ..color = AppColors.monkeyFur
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3
+      ..strokeWidth = 13
       ..strokeCap = StrokeCap.round;
-
-    canvas.save();
-    canvas.translate(38, 50);
-    canvas.rotate(0.12 - 0.5 * flick);
-    final thumb = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(-9, -47, 18, 58),
-      const Radius.circular(9),
-    );
-    canvas.drawRRect(thumb, skin);
-    canvas.drawRRect(thumb, line);
-    canvas.restore();
-
-    final fist = RRect.fromRectAndRadius(
-      const Rect.fromLTWH(2, 41, 68, 44),
-      const Radius.circular(15),
-    );
-    canvas.drawRRect(fist, skin);
-    canvas.drawRRect(fist, line);
-    final crease = Paint()
-      ..color = AppColors.monkeyFur.withValues(alpha: 0.6)
-      ..strokeWidth = 2.5
-      ..strokeCap = StrokeCap.round;
-    canvas.drawLine(const Offset(12, 57), const Offset(56, 57), crease);
-    canvas.drawLine(const Offset(12, 70), const Offset(56, 70), crease);
+    for (final side in const [-1, 1]) {
+      final paw = Offset(center + side * (62 - 6 * lift), 36 - 18 * lift);
+      canvas.drawPath(
+        Path()
+          ..moveTo(center + side * 26, 94)
+          ..quadraticBezierTo(center + side * 74, 92, paw.dx, paw.dy),
+        arm,
+      );
+      canvas.drawCircle(paw, 14, fur);
+      canvas.drawCircle(paw, 9.5, skin);
+    }
   }
 
   @override
-  bool shouldRepaint(_HandPainter old) => old.flick != flick;
+  bool shouldRepaint(_ThrowerBodyPainter old) => old.lift != lift;
 }
