@@ -33,8 +33,8 @@ class VoiceBar extends StatelessWidget {
         voice.muted ? Icons.mic_off : Icons.mic,
         voice.muted
             ? 'المايك مكتوم'
-            : 'المايك مفتوح · ${arNum(voice.connectedUids.length)} من '
-                  '${arNum(humans - 1)} متصلين',
+            : 'المايك مفتوح · ${arCount(voice.connectedUids.length)} من '
+                  '${arCount(humans - 1)} متصلين',
         voice.muted ? 'اتكلم' : 'اكتم',
         onToggleMute,
       ),

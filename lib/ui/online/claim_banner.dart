@@ -106,7 +106,6 @@ class ClaimBanner extends StatelessWidget {
     final yes = claim.yesCount;
     final no = claim.noCount;
     final accent = accepted ? AppColors.green : AppColors.coral;
-    String count(int n) => n == 0 ? 'صفر' : arNum(n);
     const countStyle = TextStyle(fontSize: 15, fontWeight: FontWeight.w800);
     return [
       const _Header(title: 'نتيجة التصويت', pill: 'المؤقت واقف'),
@@ -115,7 +114,7 @@ class ClaimBanner extends StatelessWidget {
         spacing: 10,
         children: [
           Text(
-            'نعم ${count(yes)}',
+            'نعم ${arCount(yes)}',
             style: countStyle.copyWith(color: AppColors.green),
           ),
           Expanded(
@@ -124,7 +123,7 @@ class ClaimBanner extends StatelessWidget {
             ),
           ),
           Text(
-            'لا ${count(no)}',
+            'لا ${arCount(no)}',
             style: countStyle.copyWith(color: AppColors.coralDark),
           ),
         ],

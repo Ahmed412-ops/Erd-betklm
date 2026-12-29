@@ -28,7 +28,7 @@ class TimerRing extends StatelessWidget {
   Widget build(BuildContext context) {
     final urgent = seconds <= _urgentSeconds;
     return Semantics(
-      label: 'باقي ${arNum(seconds)} ثانية',
+      label: 'باقي ${arCount(seconds)} ثانية',
       excludeSemantics: true,
       child: CustomPaint(
         painter: _RingPainter(
@@ -38,16 +38,23 @@ class TimerRing extends StatelessWidget {
         child: SizedBox.square(
           dimension: size,
           child: Center(
-            child: Text(
-              arNum(seconds),
-              textScaler: TextScaler.noScaling,
-              style: TextStyle(
-                color: urgent ? AppColors.coralDark : AppColors.ink,
-                fontSize: size * .4,
-                fontWeight: FontWeight.w800,
-                height: 1.2,
-              ),
-            ),
+            // «٠» شكله نقطة، فلما الوقت يخلص بتظهر أيقونة.
+            child: seconds <= 0
+                ? Icon(
+                    Icons.timer_off_rounded,
+                    size: size * .46,
+                    color: AppColors.coralDark,
+                  )
+                : Text(
+                    arNum(seconds),
+                    textScaler: TextScaler.noScaling,
+                    style: TextStyle(
+                      color: urgent ? AppColors.coralDark : AppColors.ink,
+                      fontSize: size * .4,
+                      fontWeight: FontWeight.w800,
+                      height: 1.2,
+                    ),
+                  ),
           ),
         ),
       ),
@@ -174,7 +181,7 @@ class TimeBar extends StatelessWidget {
               ),
             ),
             Text(
-              '${arNum(seconds)} ث',
+              '${arCount(seconds)} ث',
               style: urgent
                   ? style.copyWith(color: AppColors.coralDark)
                   : style,
@@ -765,7 +772,7 @@ class _StatCard extends StatelessWidget {
         child: Column(
           children: [
             Text(
-              arNum(value),
+              arCount(value),
               style: TextStyle(
                 color: color,
                 fontSize: 26,

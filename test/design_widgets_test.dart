@@ -43,6 +43,25 @@ List<StandingRow> standings(int count) => [
 ];
 
 void main() {
+  testWidgets('الصفر بيتكتب كلمة أو أيقونة، مش «٠» اللي شكله نقطة', (t) async {
+    expect(arCount(0), 'صفر');
+    expect(arCount(12), '١٢');
+    await pumpDesign(
+      t,
+      const Scaffold(
+        body: Column(
+          children: [
+            TimerRing(fraction: 0, seconds: 0),
+            TimeBar(fraction: 0, seconds: 0),
+          ],
+        ),
+      ),
+    );
+    expect(find.byIcon(Icons.timer_off_rounded), findsOneWidget);
+    expect(find.text('صفر ث'), findsOneWidget);
+    expect(find.textContaining('٠'), findsNothing);
+  });
+
   setUpAll(loadDesignFonts);
 
   testWidgets('الزرار المقفول مش بيتداس والمفتوح بيتداس', (tester) async {

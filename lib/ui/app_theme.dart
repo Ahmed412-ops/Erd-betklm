@@ -79,6 +79,9 @@ String arNum(Object value) {
   );
 }
 
+/// زي [arNum] للأعداد اللي ممكن تبقى صفر: «٠» لوحده شكله نقطة.
+String arCount(int value) => value == 0 ? 'صفر' : arNum(value);
+
 /// عنوان كبير بخط الديزاين.
 TextStyle displayStyle(double size, {Color color = AppColors.ink}) => TextStyle(
   fontFamily: AppFonts.display,

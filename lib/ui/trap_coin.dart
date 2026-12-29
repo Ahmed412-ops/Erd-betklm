@@ -195,8 +195,8 @@ class _TrapCoinOverlayState extends State<TrapCoinOverlay>
       fit: BoxFit.scaleDown,
       child: Text(
         // المسافة الزيادة عشان النقطة ما تتقراش صفر.
-        'التصويت اتعادل  ·  ${arNum(widget.yesCount)} نعم '
-        'و${arNum(widget.noCount)} لا',
+        'التصويت اتعادل  ·  ${arCount(widget.yesCount)} نعم '
+        'و${arCount(widget.noCount)} لا',
         style: const TextStyle(
           fontSize: 15,
           fontWeight: FontWeight.w800,
