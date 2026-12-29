@@ -12,7 +12,7 @@ extension BotDifficultyLabel on BotDifficulty {
   String get label => switch (this) {
     BotDifficulty.easy => 'سهل',
     BotDifficulty.medium => 'متوسط',
-    BotDifficulty.hard => 'صعب',
+    BotDifficulty.hard => 'قرد ذكي',
   };
 }
 
