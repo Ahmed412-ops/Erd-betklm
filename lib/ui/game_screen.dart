@@ -7,10 +7,15 @@ import '../data/countries_data.dart';
 import '../engine/bot.dart';
 import '../engine/country_bank.dart';
 import '../engine/game_engine.dart';
-import '../engine/normalize.dart';
 import 'app_theme.dart';
 import 'letters_display.dart';
-import 'monkey_avatar.dart';
+import 'widgets/avatars.dart';
+import 'widgets/common.dart';
+import 'widgets/game_widgets.dart';
+import 'widgets/monkey_claim.dart';
+
+/// اختيارات سؤال الخروج. القفل من غير اختيار = كمّل.
+enum _ExitChoice { restart, leave }
 
 class GameScreen extends StatefulWidget {
   const GameScreen({super.key, required this.configs, required this.settings});
@@ -36,6 +41,9 @@ class _GameScreenState extends State<GameScreen> {
   int _turnToken = 0;
   bool _dialogOpen = false;
   bool _winAnnounced = false;
+
+  /// كام مرة حد قال «أشك» في الجيم ده (لشاشة الفايز).
+  int _challengesCount = 0;
 
   @override
   void initState() {
@@ -150,6 +158,7 @@ class _GameScreenState extends State<GameScreen> {
         _fx.letter(_engine.letters.length);
         _scheduleTurn();
       case GameEventType.challengeStarted:
+        _challengesCount++;
         _fx.challenge();
         _scheduleTurn();
       case GameEventType.gameOver:
@@ -192,48 +201,51 @@ class _GameScreenState extends State<GameScreen> {
   String _name(int? id) => id == null ? '' : _engine.players[id].name;
 
   Future<void> _announce(GameEvent event) async {
-    final (title, body) = switch (event.type) {
+    final (title, body, icon, accent) = switch (event.type) {
       GameEventType.countryClosed => (
-        'اتقفلت! 🎯',
+        'اتقفلت!',
         '${_name(event.actorId)} قفّل «${event.country!.display}»، '
             'و${_name(event.targetId)} لبس ربع قرد ويبدأ كلمة جديدة.',
+        Icons.flag_rounded,
+        AppColors.coral,
       ),
       GameEventType.timeout => (
-        'الوقت خلص! ⏰',
+        'الوقت خلص!',
         '${_name(event.actorId)} لبس ربع قرد ويبدأ من جديد.',
+        Icons.timer_rounded,
+        AppColors.coral,
       ),
       GameEventType.challengeAnswered => (
-        'الشك كان غلط! 😏',
+        'الشك كان غلط!',
         '${_name(event.actorId)} كان قاصد «${event.country!.display}»، '
             'و${_name(event.targetId)} لبس ربع قرد.',
+        Icons.check_rounded,
+        AppColors.green,
       ),
       GameEventType.challengeFailed => (
-        'الشك في محله! 🕵️',
+        'الشك في محله!',
         '${_name(event.targetId)} معرفش يجيب دولة، ولبس ربع قرد. '
             '${_name(event.actorId)} يبدأ كلمة جديدة.',
+        Icons.search_rounded,
+        AppColors.coral,
       ),
       GameEventType.monkeyTrap => (
-        'القرد اتكلم ووقّعه! 🐒',
+        'القرد اتكلم ووقّعه!',
         '${_name(event.targetId)} رد على ${_name(event.actorId)}، '
             'فالقرد رجع اللعب والدور يبدأ من عنده.',
+        Icons.chat_bubble_rounded,
+        AppColors.green,
       ),
-      _ => ('', ''),
+      _ => ('', '', Icons.info_rounded, AppColors.coral),
     };
     if (title.isEmpty || _engine.isFinished) return;
     _dialogOpen = true;
-    await showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('تمام، كمّل'),
-          ),
-        ],
-      ),
+    await showEventDialog(
+      context,
+      title: title,
+      body: body,
+      icon: icon,
+      accent: accent,
     );
     _dialogOpen = false;
   }
@@ -260,80 +272,27 @@ class _GameScreenState extends State<GameScreen> {
   Future<void> _trapFlow() async {
     final monkeys = _engine.fullMonkeys;
     if (monkeys.isEmpty || !_engine.allowComeback) return;
+    final targets = _engine.activePlayers;
     _dialogOpen = true;
-    var monkeyId = monkeys.first.id;
-    var replierId = _engine.activePlayers.first.id;
-    final picked = await showDialog<bool>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setLocal) => AlertDialog(
-          title: const Text('وقعته! رد عليا 🐒'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('مين القرد الكامل اللي وقّعه؟'),
-              RadioGroup<int>(
-                groupValue: monkeyId,
-                onChanged: (v) => setLocal(() => monkeyId = v!),
-                child: Column(
-                  children: [
-                    for (final m in monkeys)
-                      RadioListTile<int>(value: m.id, title: Text(m.name)),
-                  ],
-                ),
-              ),
-              const Text('ومين اللي رد عليه؟'),
-              RadioGroup<int>(
-                groupValue: replierId,
-                onChanged: (v) => setLocal(() => replierId = v!),
-                child: Column(
-                  children: [
-                    for (final p in _engine.activePlayers)
-                      RadioListTile<int>(value: p.id, title: Text(p.name)),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('التالي'),
-            ),
-          ],
-        ),
-      ),
+    final picked = await showMonkeyClaimPage(
+      context,
+      monkeyNames: [for (final m in monkeys) m.name],
+      targets: [
+        for (final p in targets)
+          ClaimTarget(name: p.name, quarters: p.quarters, colorIndex: p.id),
+      ],
     );
-    if (picked != true || !mounted) {
+    if (picked == null || !mounted) {
       _dialogOpen = false;
       return;
     }
+    final monkeyId = monkeys[picked.monkey].id;
+    final replierId = targets[picked.target].id;
     // تأكيد من لاعب تاني عشان محدش يدّعي كذب.
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد الوقعة'),
-        content: Text(
-          'لاعب تاني غير ${_name(monkeyId)} و${_name(replierId)} '
-          'يدوس تأكيد لو ${_name(replierId)} رد فعلًا على القرد.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('لا، ما ردش'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('أيوه، رد عليه'),
-          ),
-        ],
-      ),
+    final confirmed = await showMonkeyClaimConfirm(
+      context,
+      monkeyName: _name(monkeyId),
+      replierName: _name(replierId),
     );
     _dialogOpen = false;
     if (confirmed != true || !mounted) return;
@@ -342,27 +301,128 @@ class _GameScreenState extends State<GameScreen> {
     _handleEvent(_engine.monkeyTrap(monkeyId: monkeyId, replierId: replierId));
   }
 
+  // ---------- الخروج والجيم الجديد ----------
+  void _restart() {
+    _stopCountdown();
+    _turnToken++;
+    _winAnnounced = false;
+    _challengesCount = 0;
+    _engine.restart();
+    _scheduleTurn();
+  }
+
+  /// سؤال الخروج (زرار القفل أو رجوع الموبايل). المؤقت واقف
+  /// طول ما هو مفتوح، ولو الجيم خلص بنخرج على طول.
+  Future<void> _askExit() async {
+    if (_dialogOpen) return;
+    if (_engine.isFinished) {
+      Navigator.of(context).pop();
+      return;
+    }
+    _dialogOpen = true;
+    // البوت ما يلعبش والسؤال مفتوح؛ دوره بيتجدول من جديد بعده.
+    _botTimer?.cancel();
+    final choice = await showDialog<_ExitChoice>(
+      context: context,
+      builder: (context) => const _ExitDialog(),
+    );
+    if (!mounted) return;
+    if (choice == _ExitChoice.leave) {
+      // [_dialogOpen] بيفضل شغال: مفيش أدوار وقت حركة الخروج.
+      _stopCountdown();
+      _turnToken++;
+      Navigator.of(context).pop();
+      return;
+    }
+    _dialogOpen = false;
+    if (choice == _ExitChoice.restart) {
+      _restart();
+      return;
+    }
+    // البشر بيكمّل من نفس الثانية (من غير وقت زيادة)، والبوت بس
+    // هو اللي محتاج مؤقته يرجع.
+    final waitingOn = _engine.phase == GamePhase.challenge
+        ? _engine.players[_engine.challengedId!]
+        : _engine.current;
+    if (waitingOn.isBot) _scheduleTurn();
+  }
+
   // ---------- الواجهة ----------
+  double get _fraction => (_remaining / _total).clamp(0.0, 1.0);
+  int get _seconds => max(0, _remaining.ceil());
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('القرد بيتكلم'),
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: 'جيم جديد',
-            onPressed: () {
-              _stopCountdown();
-              _turnToken++;
-              _winAnnounced = false;
-              _engine.restart();
-              _scheduleTurn();
+    return PopScope(
+      canPop: _engine.isFinished,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _askExit();
+      },
+      child: Scaffold(
+        body: SafeArea(
+          child: _engine.isFinished
+              ? _winnerView()
+              : _engine.phase == GamePhase.challenge
+              ? _challengeView()
+              : _gameView(),
+        ),
+      ),
+    );
+  }
+
+  Widget _topBar({required bool compact}) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        AppDims.screenPadding,
+        compact ? 4 : 12,
+        AppDims.screenPadding,
+        compact ? 6 : 16,
+      ),
+      child: Row(
+        children: [
+          SquareIconButton(
+            icon: Icons.close_rounded,
+            onPressed: _askExit,
+            tooltip: 'اخرج من الجيم',
+          ),
+          const Expanded(
+            child: Column(
+              children: [
+                Text(
+                  'الفئة',
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    color: AppColors.inkSoft,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: 1.4,
+                  ),
+                ),
+                Text(
+                  'دول',
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 19,
+                    fontWeight: FontWeight.w800,
+                    height: 1.4,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ListenableBuilder(
+            listenable: widget.settings,
+            builder: (context, _) {
+              final on = widget.settings.sound;
+              return SquareIconButton(
+                icon: on ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                onPressed: () => widget.settings.setSound(!on),
+                tooltip: on ? 'اقفل المؤثرات' : 'شغّل المؤثرات',
+              );
             },
           ),
         ],
       ),
-      body: _engine.isFinished ? _winnerView() : _gameView(),
     );
   }
 
@@ -370,297 +430,294 @@ class _GameScreenState extends State<GameScreen> {
     final winner = _engine.winner;
     final standings = [..._engine.players]
       ..sort((a, b) => a.quarters.compareTo(b.quarters));
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          children: [
-            const Text('🏆', style: TextStyle(fontSize: 72)),
-            Text(
-              winner == null ? 'خلص الجيم' : 'الفائز: ${winner.name}',
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.bold,
-                color: AppColors.tealDark,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text('الباقيين بقوا قرود كاملة 🐒'),
-            const SizedBox(height: 20),
-            for (final p in standings)
-              Card(
-                child: ListTile(
-                  leading: MonkeyAvatar(quarters: p.quarters, size: 44),
-                  title: Text(p.name),
-                  subtitle: Text(
-                    p.isFullMonkey ? 'قرد كامل' : '${p.quarters} ربع',
-                  ),
-                  trailing: QuarterDots(quarters: p.quarters),
-                ),
-              ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: () {
-                _fx.button();
-                _winAnnounced = false;
-                _engine.restart();
-                _scheduleTurn();
-              },
-              icon: const Icon(Icons.replay),
-              label: const Text('العب تاني'),
-            ),
-            const SizedBox(height: 12),
-            OutlinedButton(
-              onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
-              child: const Text('الرئيسية'),
-            ),
-          ],
-        ),
+    return WinnerView(
+      winnerName: winner?.name,
+      winnerColorIndex: winner?.id ?? 0,
+      standings: [
+        for (final p in standings)
+          StandingRow(
+            name: p.name,
+            quarters: p.quarters,
+            colorIndex: p.id,
+            isFullMonkey: p.isFullMonkey,
+          ),
+      ],
+      countriesPlayed: _engine.usedCountries.length,
+      challengesCount: _challengesCount,
+      actions: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ChunkyButton(
+            label: 'جيم تاني بنفس الشلة',
+            onPressed: () {
+              _fx.button();
+              _restart();
+            },
+          ),
+          const SizedBox(height: 10),
+          OutlineButton2(
+            label: 'الرئيسية',
+            onPressed: () => Navigator.of(context).popUntil((r) => r.isFirst),
+          ),
+        ],
       ),
+    );
+  }
+
+  Widget _challengeView() {
+    final challenged = _engine.players[_engine.challengedId!];
+    return Column(
+      children: [
+        _topBar(compact: true),
+        Expanded(
+          child: ChallengePanel(
+            challengerName: _name(_engine.challengerId),
+            challengedName: challenged.name,
+            letters: _engine.letters,
+            fraction: _fraction,
+            seconds: _seconds,
+            canAnswer: !challenged.isBot,
+            controller: _answerController,
+            onSubmit: _submitAnswer,
+            onGiveUp: () => _submitAnswer(null),
+            waitingText: 'البوت بيفكر...',
+          ),
+        ),
+      ],
     );
   }
 
   Widget _gameView() {
-    final current = _engine.current;
-    final inChallenge = _engine.phase == GamePhase.challenge;
-    return SafeArea(
-      child: Column(
-        children: [
-          _playersStrip(),
-          _timerBar(),
-          Expanded(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Column(
-                children: [
-                  const SizedBox(height: 8),
-                  Text(
-                    inChallenge
-                        ? '${_name(_engine.challengerId)} شك في '
-                              '${_name(_engine.challengedId)}!'
-                        : 'الدور على ${current.name}'
-                              '${current.isBot ? ' (بوت بيفكر...)' : ''}',
-                    style: const TextStyle(
-                      fontSize: 19,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  _lettersDisplay(),
-                  const SizedBox(height: 8),
-                  Text(
-                    'دول اتلعبت: ${_engine.usedCountries.length} من ${allCountries.length}',
-                    style: const TextStyle(color: Colors.black54),
-                  ),
-                  if (inChallenge) ...[
-                    const SizedBox(height: 16),
-                    _challengePanel(),
-                  ],
-                  if (_engine.allowComeback &&
-                      _engine.fullMonkeys.isNotEmpty &&
-                      !inChallenge) ...[
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: _trapFlow,
-                      icon: const Text('🐒'),
-                      label: const Text('وقعته! رد عليا'),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-          if (!inChallenge) _keyboard(),
-        ],
-      ),
-    );
-  }
-
-  Widget _playersStrip() {
-    return SizedBox(
-      height: 116,
-      child: ListView.builder(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        itemCount: _engine.players.length,
-        itemBuilder: (context, i) {
-          final p = _engine.players[i];
-          final isCurrent =
-              _engine.phase == GamePhase.playing && _engine.current.id == p.id;
-          return Container(
-            width: 84,
-            margin: const EdgeInsets.symmetric(horizontal: 4),
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: isCurrent
-                  ? AppColors.orange.withValues(alpha: 0.18)
-                  : Colors.white.withValues(alpha: 0.55),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(
-                color: isCurrent ? AppColors.orange : Colors.transparent,
-                width: 2,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Opacity(
-                  opacity: p.isFullMonkey ? 0.55 : 1,
-                  child: MonkeyAvatar(
+    final humanTurn = !_engine.current.isBot;
+    final canClaim = _engine.allowComeback && _engine.fullMonkeys.isNotEmpty;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // على الشاشات القصيرة المسافات بتصغر وزرار الوقعة بييجي
+        // جنب «أشك!» بدل ما ياخد صف لوحده.
+        final compact = constraints.maxHeight < (canClaim ? 800 : 740);
+        final challengeButton = ChunkyButton(
+          label: 'أشك!',
+          icon: Icons.search_rounded,
+          style: ChunkyStyle.danger,
+          height: compact ? 52 : 60,
+          onPressed: humanTurn && _engine.canChallenge ? _onChallenge : null,
+        );
+        final claimButton = canClaim
+            ? _ClaimButton(height: compact ? 52 : 56, onPressed: _trapFlow)
+            : null;
+        return Column(
+          children: [
+            _topBar(compact: compact),
+            PlayersStrip(
+              currentIndex: _engine.currentIndex,
+              tiles: [
+                for (final p in _engine.players)
+                  PlayerTile(
+                    name: p.name,
                     quarters: p.quarters,
-                    size: 44,
-                    isCurrent: isCurrent,
+                    colorIndex: p.id,
+                    isCurrent: _engine.current.id == p.id,
+                    isFullMonkey: p.isFullMonkey,
                   ),
-                ),
-                Text(
-                  p.isFullMonkey ? '${p.name} 🐒' : p.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                QuarterDots(quarters: p.quarters),
               ],
             ),
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _timerBar() {
-    final fraction = (_remaining / _total).clamp(0.0, 1.0);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: [
-          const Icon(Icons.timer, size: 20),
-          const SizedBox(width: 8),
-          Expanded(
-            child: LinearProgressIndicator(
-              value: fraction,
-              minHeight: 10,
-              borderRadius: BorderRadius.circular(8),
-              color: _remaining <= 3 ? Colors.red : AppColors.teal,
-              backgroundColor: AppColors.teal.withValues(alpha: 0.15),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            '${_remaining.ceil()} ث',
-            style: const TextStyle(fontWeight: FontWeight.bold),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _lettersDisplay() => LettersDisplay(letters: _engine.letters);
-
-  Widget _challengePanel() {
-    final challenged = _engine.players[_engine.challengedId!];
-    return Card(
-      color: Colors.white,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            Text(
-              'يا ${challenged.name}، قول دولة بتبدأ بـ«${_engine.letters}» '
-              'في ${_engine.challengeSeconds} ثانية!',
-              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 12),
-            if (challenged.isBot)
-              const Text('البوت بيفكر... 🤔')
-            else ...[
-              TextField(
-                controller: _answerController,
-                autofocus: true,
-                textInputAction: TextInputAction.done,
-                onSubmitted: (v) => _submitAnswer(v),
-                decoration: const InputDecoration(
-                  labelText: 'اسم الدولة',
-                  border: OutlineInputBorder(),
+            SizedBox(height: compact ? 8 : 16),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppDims.screenPadding,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // الوسط بيصغر لو المكان ضاق، فزرار «أشك!»
+                    // والكيبورد والحروف عمرهم ما يستخبوا.
+                    Flexible(child: _middle(compact: compact)),
+                    SizedBox(height: compact ? 6 : 20),
+                    if (compact && claimButton != null)
+                      Row(
+                        spacing: 8,
+                        children: [
+                          Expanded(child: challengeButton),
+                          Expanded(child: claimButton),
+                        ],
+                      )
+                    else ...[
+                      challengeButton,
+                      if (claimButton != null) ...[
+                        const SizedBox(height: 10),
+                        claimButton,
+                      ],
+                    ],
+                  ],
                 ),
               ),
-              const SizedBox(height: 12),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                AppDims.screenPadding,
+                8,
+                AppDims.screenPadding,
+                compact ? 8 : 20,
+              ),
+              child: LetterKeyboard(enabled: humanTurn, onLetter: _onLetter),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _middle({required bool compact}) {
+    final current = _engine.current;
+    final letters = _engine.letters;
+    final lastPlayer = _engine.lastPlayerId;
+    final subtitle = current.isBot
+        ? 'البوت بيفكر...'
+        : _engine.canChallenge
+        ? 'زوّد حرف... أو اشك في ${_name(lastPlayer)}'
+        : 'ابدأ كلمة جديدة بأي حرف';
+    // الصفر العربي (٠) شبه النقطة، فبنكتبه كلام.
+    final played = _engine.usedCountries.isEmpty
+        ? 'لسه مفيش دول اتلعبت'
+        : 'دول اتلعبت ${arNum(_engine.usedCountries.length)} '
+              'من ${arNum(allCountries.length)}';
+    return LayoutBuilder(
+      builder: (context, constraints) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.topCenter,
+        child: SizedBox(
+          width: constraints.maxWidth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TurnCard(
+                title: 'الدور على ${current.name}',
+                subtitle: subtitle,
+                fraction: _fraction,
+                seconds: _seconds,
+              ),
+              SizedBox(height: compact ? 10 : 24),
+              LettersDisplay(letters: letters, big: !compact, showNext: true),
+              SizedBox(height: compact ? 8 : 14),
+              Text(
+                lastPlayer == null || letters.isEmpty
+                    ? played
+                    : 'آخر حرف «${letters.characters.last}» من '
+                          '${_name(lastPlayer)} · $played',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: AppColors.inkSoft,
+                  fontSize: 14,
+                  height: 1.5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// «وقعته! رد عليا» بوش القرد (ChunkyButton بياخد أيقونة بس).
+class _ClaimButton extends StatelessWidget {
+  const _ClaimButton({required this.height, required this.onPressed});
+
+  final double height;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return RaisedFace(
+      height: height,
+      color: AppColors.brown,
+      edgeColor: AppColors.brownEdge,
+      onTap: onPressed,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 10),
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            spacing: 8,
+            children: [
+              MonkeyFace(size: 34, talking: true),
+              Text(
+                'وقعته! رد عليا',
+                style: TextStyle(
+                  color: AppColors.yellow,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ExitDialog extends StatelessWidget {
+  const _ExitDialog();
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      insetPadding: const EdgeInsets.all(AppDims.screenPadding),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'تخرج من الجيم؟',
+                textAlign: TextAlign.center,
+                style: displayStyle(28),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'الوقت واقف لحد ما تختار.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: AppColors.inkSoft, fontSize: 15),
+              ),
+              const SizedBox(height: 18),
+              ChunkyButton(
+                label: 'كمّل اللعب',
+                height: 56,
+                fontSize: 18,
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              const SizedBox(height: 10),
               Row(
+                spacing: 10,
                 children: [
                   Expanded(
-                    child: FilledButton(
-                      onPressed: () => _submitAnswer(_answerController.text),
-                      child: const Text('دي الدولة'),
+                    child: OutlineButton2(
+                      label: 'جيم جديد',
+                      onPressed: () =>
+                          Navigator.of(context).pop(_ExitChoice.restart),
                     ),
                   ),
-                  const SizedBox(width: 12),
                   Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => _submitAnswer(null),
-                      child: const Text('مش عارف'),
+                    child: OutlineButton2(
+                      label: 'اخرج',
+                      color: AppColors.coralDark,
+                      borderColor: AppColors.coralDark,
+                      onPressed: () =>
+                          Navigator.of(context).pop(_ExitChoice.leave),
                     ),
                   ),
                 ],
               ),
             ],
-          ],
+          ),
         ),
-      ),
-    );
-  }
-
-  Widget _keyboard() {
-    final humanTurn = !_engine.current.isBot;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-      decoration: BoxDecoration(
-        color: AppColors.tealDark.withValues(alpha: 0.06),
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: keyboardLetters.length,
-            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: 7,
-              mainAxisSpacing: 6,
-              crossAxisSpacing: 6,
-              childAspectRatio: 1.15,
-            ),
-            itemBuilder: (context, i) {
-              final letter = keyboardLetters[i];
-              return FilledButton(
-                onPressed: humanTurn ? () => _onLetter(letter) : null,
-                style: FilledButton.styleFrom(
-                  backgroundColor: Colors.white,
-                  foregroundColor: AppColors.tealDark,
-                  padding: EdgeInsets.zero,
-                  textStyle: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                child: Text(letter),
-              );
-            },
-          ),
-          const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: humanTurn && _engine.canChallenge
-                  ? _onChallenge
-                  : null,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.red.shade700,
-              ),
-              icon: const Icon(Icons.search),
-              label: const Text('أشك!'),
-            ),
-          ),
-        ],
       ),
     );
   }
