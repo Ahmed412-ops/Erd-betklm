@@ -72,6 +72,7 @@ class HomeScreen extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                      const SizedBox(height: 20),
                       const Spacer(flex: 4),
                       RaisedFace(
                         height: 104,
