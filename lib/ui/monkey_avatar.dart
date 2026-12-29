@@ -44,7 +44,7 @@ class _MonkeyPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final radius = size.width / 2 - 2;
     final skin = Paint()..color = const Color(0xFFF5D7A1);
-    final brown = Paint()..color = AppColors.brown;
+    final brown = Paint()..color = AppColors.monkeyFur;
     final dark = Paint()..color = AppColors.ink;
 
     // ودان
@@ -68,7 +68,7 @@ class _MonkeyPainter extends CustomPainter {
         -pi / 2 + i * pi / 2,
         pi / 2,
         true,
-        Paint()..color = AppColors.brown.withValues(alpha: 0.82),
+        Paint()..color = AppColors.monkeyFur.withValues(alpha: 0.82),
       );
     }
     // عينين وبق
@@ -122,8 +122,8 @@ class QuarterDots extends StatelessWidget {
               Icons.circle,
               size: 10,
               color: i < quarters
-                  ? AppColors.brown
-                  : AppColors.brown.withValues(alpha: 0.22),
+                  ? AppColors.monkeyFur
+                  : AppColors.monkeyFur.withValues(alpha: 0.22),
             ),
           ),
       ],
