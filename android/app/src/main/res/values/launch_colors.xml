@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- نفس AppColors.yellow، عشان شاشة البداية ما تومضش بلون تاني. -->
+    <color name="launch_background">#FFC52E</color>
+</resources>

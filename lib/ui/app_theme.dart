@@ -51,11 +51,6 @@ class AppColors {
   ];
 
   static Color player(int index) => players[index % players.length];
-
-  // أسماء قديمة لحد ما كل الشاشات تتنقل للديزاين الجديد.
-  static const tealDark = ink;
-  static const teal = brown;
-  static const orange = coral;
 }
 
 /// خطوط الديزاين: Lalezar للعناوين الكبيرة، Cairo لكل حاجة تانية.

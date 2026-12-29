@@ -126,7 +126,7 @@ class _SetupScreenState extends State<SetupScreen> {
             child: Center(
               child: StatusPill(
                 label: draft.isBot ? 'بوت ${_difficulty.label}' : 'بشر',
-                color: draft.isBot ? AppColors.coralDark : AppColors.inkSoft,
+                color: draft.isBot ? AppColors.violet : AppColors.inkSoft,
               ),
             ),
           ),
@@ -263,7 +263,7 @@ class _SetupScreenState extends State<SetupScreen> {
                           Expanded(
                             child: OutlineButton2(
                               label: 'ضيف لاعب',
-                              icon: Icons.person_add_alt_1_rounded,
+                              icon: Icons.add_rounded,
                               dashed: true,
                               onPressed: full
                                   ? null
