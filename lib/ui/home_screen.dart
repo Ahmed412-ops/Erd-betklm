@@ -44,6 +44,7 @@ class HomeScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       const SizedBox(height: 32),
+                      const Spacer(),
                       const Center(
                         child: MonkeyBadge(
                           talking: true,
@@ -71,7 +72,7 @@ class HomeScreen extends StatelessWidget {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      const Spacer(),
+                      const Spacer(flex: 4),
                       RaisedFace(
                         height: 104,
                         color: AppColors.brown,
@@ -93,7 +94,7 @@ class HomeScreen extends StatelessWidget {
                       CreamCard(
                         borderColor: AppColors.outline,
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 20,
+                          horizontal: 2,
                           vertical: 14,
                         ),
                         onTap: () => _open(
@@ -183,7 +184,15 @@ Widget _menuRow({
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: displayStyle(26, color: titleColor)),
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    height: 1.4,
+                    color: titleColor,
+                  ),
+                ),
                 Text(
                   subtitle,
                   style: TextStyle(
@@ -198,8 +207,8 @@ Widget _menuRow({
           ),
         ),
         const SizedBox(width: 12),
-        // السهم بيشاور لليسار زي الديزاين، من غير ما يتعكس مع الـ RTL.
-        Icon(Icons.chevron_left_rounded, size: 28, color: iconColor),
+        // السهم بيتعكس لوحده مع RTL، فبيشاور للشمال زي الديزاين.
+        Icon(Icons.chevron_right_rounded, size: 28, color: iconColor),
       ],
     ),
   );
@@ -303,7 +312,7 @@ class RulesScreen extends StatelessWidget {
                             ),
                             const SizedBox(height: 6),
                             Text(
-                              body,
+                              arNum(body),
                               style: const TextStyle(
                                 fontSize: 15,
                                 height: 1.6,
