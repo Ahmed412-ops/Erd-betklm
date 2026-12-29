@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../data/countries_data.dart';
@@ -14,6 +13,7 @@ import '../../online/voice_service.dart';
 import '../../audio/game_audio.dart';
 import '../app_theme.dart';
 import '../trap_coin.dart';
+import '../widgets/common.dart';
 import 'claim_banner.dart';
 import 'lobby_view.dart';
 import 'online_finished_view.dart';
@@ -299,25 +299,7 @@ class _RoomScreenState extends State<RoomScreen> {
     _voicePrompted = true;
     final open = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('المايك مفتوح في الغرفة 🎙️'),
-        content: const Text(
-          'في الأونلاين الكلام صوتي: المايك هيبقى مفتوح طول الجيم '
-          'عشان تسمعوا بعض والقرد الكامل يستفزكم بصوته. '
-          'تقدر تكتم المايك في أي وقت، ولو رفضت هتسمع بس '
-          'واللعب هيكمل عادي.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('العب من غير صوت'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('افتح المايك'),
-          ),
-        ],
-      ),
+      builder: (context) => const VoicePromptDialog(),
     );
     if (open == true) await _voice.start();
   }
@@ -381,101 +363,7 @@ class _RoomScreenState extends State<RoomScreen> {
         }
         return Stack(
           children: [
-            Scaffold(
-              appBar: AppBar(
-                title: Text('غرفة ${widget.code}'),
-                actions: [
-                  IconButton(
-                    icon: const Icon(Icons.copy),
-                    tooltip: 'انسخ الكود',
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: widget.code));
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('الكود اتنسخ، ابعته لصحابك'),
-                          ),
-                        );
-                      }
-                    },
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.exit_to_app),
-                    tooltip: 'اخرج من الغرفة',
-                    onPressed: _leave,
-                  ),
-                ],
-              ),
-              body: room == null
-                  ? const Center(child: CircularProgressIndicator())
-                  : SafeArea(
-                      child: Column(
-                        children: [
-                          if (_error != null)
-                            MaterialBanner(
-                              content: Text(_error!),
-                              actions: [
-                                TextButton(
-                                  onPressed: () =>
-                                      setState(() => _error = null),
-                                  child: const Text('تمام'),
-                                ),
-                              ],
-                            ),
-                          Expanded(
-                            child: switch (room.status) {
-                              RoomStatus.lobby => LobbyView(
-                                room: room,
-                                myUid: _uid,
-                                isHost: _isHost,
-                                onKick: (uid) => _guard(
-                                  () => widget.service.kick(widget.code, uid),
-                                ),
-                                onAddBot: (d) => _guard(
-                                  () => widget.service.addBot(widget.code, d),
-                                ),
-                                onStart: () => _guard(
-                                  () => widget.service.startGame(widget.code),
-                                ),
-                                onSetReady: (ready) => _guard(
-                                  () => widget.service.setReady(
-                                    widget.code,
-                                    ready,
-                                  ),
-                                ),
-                              ),
-                              RoomStatus.playing => _gameView(room),
-                              RoomStatus.finished => OnlineFinishedView(
-                                engine: room.engine(_bank),
-                                isHost: _isHost,
-                                onBackToLobby: () => _guard(
-                                  () => widget.service.backToLobby(widget.code),
-                                ),
-                              ),
-                            },
-                          ),
-                          if (room.trapClaim != null &&
-                              room.trapClaim!.phase != TrapClaimPhase.coinFlip)
-                            ClaimBanner(
-                              room: room,
-                              myUid: _uid,
-                              onVote: (yes) => _guard(
-                                () => widget.service.voteVoiceTrap(
-                                  widget.code,
-                                  yes,
-                                ),
-                              ),
-                            ),
-                          VoiceBar(
-                            room: room,
-                            voice: _voice.state.value,
-                            onStart: () => _voice.start(),
-                            onToggleMute: () => _voice.toggleMute(),
-                          ),
-                        ],
-                      ),
-                    ),
-            ),
+            Scaffold(body: SafeArea(child: _roomBody(room))),
             // عملة التعادل على الشاشة كاملة والبورد مضلّم وراها.
             if (room?.trapClaim?.phase == TrapClaimPhase.coinFlip)
               TrapCoinOverlay(
@@ -489,6 +377,75 @@ class _RoomScreenState extends State<RoomScreen> {
           ],
         );
       },
+    );
+  }
+
+  Widget _roomBody(RoomData? room) {
+    final header = RoomHeader(code: widget.code, onLeave: _leave);
+    if (room == null) {
+      return Column(
+        children: [
+          header,
+          const Expanded(child: Center(child: CircularProgressIndicator())),
+        ],
+      );
+    }
+    final lobby = room.status == RoomStatus.lobby;
+    final voiceBar = VoiceBar(
+      room: room,
+      voice: _voice.state.value,
+      onStart: () => _voice.start(),
+      onToggleMute: () => _voice.toggleMute(),
+    );
+    return Column(
+      children: [
+        // اللوبي ليه راس خاص بيه.
+        if (!lobby) header,
+        if (_error != null)
+          RoomErrorCard(
+            message: _error!,
+            onDismiss: () => setState(() => _error = null),
+          ),
+        Expanded(
+          child: switch (room.status) {
+            RoomStatus.lobby => LobbyView(
+              room: room,
+              myUid: _uid,
+              isHost: _isHost,
+              onLeave: _leave,
+              voiceBar: voiceBar,
+              onKick: (uid) =>
+                  _guard(() => widget.service.kick(widget.code, uid)),
+              onAddBot: (d) =>
+                  _guard(() => widget.service.addBot(widget.code, d)),
+              onStart: () =>
+                  _guard(() => widget.service.startGame(widget.code)),
+              onSetReady: (ready) =>
+                  _guard(() => widget.service.setReady(widget.code, ready)),
+            ),
+            RoomStatus.playing => _gameView(room),
+            RoomStatus.finished => OnlineFinishedView(
+              engine: room.engine(_bank),
+              isHost: _isHost,
+              onBackToLobby: () =>
+                  _guard(() => widget.service.backToLobby(widget.code)),
+            ),
+          },
+        ),
+        if (room.trapClaim != null &&
+            room.trapClaim!.phase != TrapClaimPhase.coinFlip)
+          ClaimBanner(
+            room: room,
+            myUid: _uid,
+            onVote: (yes) =>
+                _guard(() => widget.service.voteVoiceTrap(widget.code, yes)),
+          ),
+        if (!lobby)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: voiceBar,
+          ),
+      ],
     );
   }
 
@@ -520,6 +477,134 @@ class _RoomScreenState extends State<RoomScreen> {
     _answerController.clear();
     _guard(
       () => widget.service.move(widget.code, AnswerMove(answer), room.version),
+    );
+  }
+}
+
+/// راس رفيع وقت اللعب والنتيجة: خروج، الكود، ونسخ.
+class RoomHeader extends StatelessWidget {
+  const RoomHeader({super.key, required this.code, required this.onLeave});
+
+  final String code;
+  final VoidCallback onLeave;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 6),
+      child: Row(
+        spacing: 12,
+        children: [
+          SquareIconButton(
+            icon: Icons.chevron_left_rounded,
+            onPressed: onLeave,
+            tooltip: 'اخرج من الغرفة',
+          ),
+          Expanded(
+            child: Semantics(
+              header: true,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Text('غرفة', style: displayStyle(24)),
+                    Text(
+                      code,
+                      textDirection: TextDirection.ltr,
+                      style: displayStyle(24).copyWith(letterSpacing: 2),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          SquareIconButton(
+            icon: Icons.copy_rounded,
+            onPressed: () => copyRoomCode(context, code),
+            tooltip: 'انسخ الكود',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// رسالة خطأ من الغرفة.
+class RoomErrorCard extends StatelessWidget {
+  const RoomErrorCard({
+    super.key,
+    required this.message,
+    required this.onDismiss,
+  });
+
+  final String message;
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+      child: CreamCard(
+        padding: const EdgeInsetsDirectional.fromSTEB(16, 4, 8, 4),
+        child: Row(
+          spacing: 10,
+          children: [
+            const Icon(Icons.error_outline_rounded, color: AppColors.coralDark),
+            Expanded(
+              child: Text(
+                message,
+                style: const TextStyle(
+                  color: AppColors.coralDark,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            TextButton(onPressed: onDismiss, child: const Text('تمام')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// شرح المايك قبل طلب الإذن. بيرجّع true لو اختار يفتحه.
+class VoicePromptDialog extends StatelessWidget {
+  const VoicePromptDialog({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      scrollable: true,
+      icon: const Icon(Icons.mic, size: 40, color: AppColors.green),
+      title: const Text('المايك مفتوح في الغرفة', textAlign: TextAlign.center),
+      content: const Text(
+        'في الأونلاين الكلام صوتي: المايك هيبقى مفتوح طول الجيم '
+        'عشان تسمعوا بعض والقرد الكامل يستفزكم بصوته. '
+        'تقدر تكتم المايك في أي وقت، ولو رفضت هتسمع بس '
+        'واللعب هيكمل عادي.',
+        textAlign: TextAlign.center,
+      ),
+      actions: [
+        SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [
+              ChunkyButton(
+                label: 'افتح المايك',
+                onPressed: () => Navigator.pop(context, true),
+              ),
+              OutlineButton2(
+                label: 'العب من غير صوت',
+                onPressed: () => Navigator.pop(context, false),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
