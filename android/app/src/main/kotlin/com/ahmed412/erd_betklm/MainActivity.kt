@@ -1,6 +1,7 @@
 package com.ahmed412.erd_betklm
 
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import io.flutter.embedding.android.FlutterActivity
@@ -50,6 +51,11 @@ class MainActivity : FlutterActivity() {
                             if (key != null) writePref(key, call.argument<Any>("value"))
                             result.success(null)
                         }
+                        "shareText" -> {
+                            val text = call.argument<String>("text")
+                            if (text != null) shareText(text)
+                            result.success(text != null)
+                        }
                         else -> result.notImplemented()
                     }
                 } catch (e: Exception) {
@@ -57,6 +63,14 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
             }
+    }
+
+    private fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        startActivity(Intent.createChooser(send, null))
     }
 
     private fun cacheFile(name: String, bytes: ByteArray): File {
