@@ -1,0 +1,525 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../data/countries_data.dart';
+import '../../engine/bot.dart';
+import '../../engine/country_bank.dart';
+import '../../engine/game_engine.dart';
+import '../../online/room_logic.dart';
+import '../../online/room_service.dart';
+import '../../online/voice_service.dart';
+import '../../audio/game_audio.dart';
+import '../app_theme.dart';
+import '../trap_coin.dart';
+import 'claim_banner.dart';
+import 'lobby_view.dart';
+import 'online_finished_view.dart';
+import 'online_game_view.dart';
+import 'voice_bar.dart';
+
+/// شاشة الغرفة: لوبي ثم لعب ثم نتيجة. الكلام صوتي بالمايك بس،
+/// مفيش شات كتابة (قرار أحمد 2026-12-19).
+class RoomScreen extends StatefulWidget {
+  const RoomScreen({
+    super.key,
+    required this.service,
+    required this.code,
+    required this.myName,
+    required this.settings,
+  });
+
+  final RoomService service;
+  final String code;
+  final String myName;
+  final GameSettings settings;
+
+  @override
+  State<RoomScreen> createState() => _RoomScreenState();
+}
+
+class _RoomScreenState extends State<RoomScreen> {
+  final CountryBank _bank = CountryBank(allCountries);
+  final BotBrain _brain = BotBrain(random: Random());
+  final TextEditingController _answerController = TextEditingController();
+  late final FeedbackFx _fx;
+
+  Timer? _heartbeat;
+  Timer? _ticker;
+  RoomData? _room;
+  int _botActingVersion = -1;
+  int _timeoutTriedVersion = -1;
+  int _announcedVersion = -1;
+  String? _error;
+  late final VoiceRoom _voice;
+  bool _voicePrompted = false;
+  int _claimExpireTriedVersion = -1;
+  String? _claimPhaseKey;
+  Set<String> _knownUids = {};
+  Set<String> _knownReady = {};
+  bool _lobbySeen = false;
+  bool _winAnnounced = false;
+
+  String get _uid => widget.service.uid;
+  bool get _isHost => _room?.hostUid == _uid;
+
+  @override
+  void initState() {
+    super.initState();
+    _fx = FeedbackFx(widget.settings);
+    // أونلاين من غير موسيقى خالص من دخول الغرفة (قرار أحمد
+    // 2026-12-23): المايك مفتوح والكلام هو الأساس.
+    GameAudio.instance.setInOnlineRoom(true);
+    _voice = VoiceRoom(service: widget.service, code: widget.code, myUid: _uid);
+    _voice.state.addListener(() {
+      if (mounted) setState(() {});
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) => _promptVoice());
+    _heartbeat = Timer.periodic(const Duration(seconds: 5), (_) async {
+      try {
+        await widget.service.heartbeat(widget.code);
+        await widget.service.claimHostIfStale(widget.code);
+      } catch (_) {
+        // انقطاع مؤقت؛ المحاولة الجاية بعد 5 ثواني.
+      }
+    });
+    _ticker = Timer.periodic(const Duration(milliseconds: 250), (_) {
+      if (mounted) setState(() {});
+      _maybeTimeout();
+    });
+  }
+
+  @override
+  void dispose() {
+    // الخروج من الغرفة يرجّع الموسيقى المحلية لو مفتوحة في الإعدادات.
+    GameAudio.instance.setInOnlineRoom(false);
+    _voice.dispose();
+    _heartbeat?.cancel();
+    _ticker?.cancel();
+    _answerController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _guard(Future<void> Function() action) async {
+    try {
+      await action();
+      if (mounted && _error != null) setState(() => _error = null);
+    } on RoomException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } catch (e) {
+      if (mounted) setState(() => _error = 'مشكلة اتصال، حاول تاني');
+    }
+  }
+
+  void _onRoom(RoomData room) {
+    _room = room;
+    if (room.status == RoomStatus.lobby) {
+      final uids = {for (final p in room.players) p.uid};
+      final ready = {
+        for (final p in room.players)
+          if (p.ready) p.uid,
+      };
+      if (_lobbySeen) {
+        if (uids.difference(_knownUids).any((u) => u != _uid)) _fx.join();
+        if (ready.difference(_knownReady).any((u) => u != _uid)) {
+          _fx.ready();
+        }
+      }
+      _knownUids = uids;
+      _knownReady = ready;
+      _lobbySeen = true;
+      _winAnnounced = false;
+    }
+    if (room.status == RoomStatus.finished && !_winAnnounced) {
+      _winAnnounced = true;
+      _fx.win();
+    }
+    _maybeBotMove(room);
+    _maybeAnnounce(room);
+    _maybeClaimFx(room);
+    if (room.status == RoomStatus.finished) {
+      _voice.stop();
+    } else {
+      _voice.syncPeers({
+        for (final p in room.players)
+          if (!p.isBot && !p.left) p.uid,
+      });
+    }
+  }
+
+  void _maybeAnnounce(RoomData room) {
+    if (room.version == _announcedVersion) return;
+    _announcedVersion = room.version;
+    final event = room.engineJson?['lastEvent'] as Map?;
+    if (event == null) return;
+    final type = event['type'] as String?;
+    final engine = room.engine(_bank);
+    switch (type) {
+      case 'letterAdded':
+        _fx.letter(engine.letters.length);
+      case 'challengeStarted':
+        _fx.challenge();
+      case 'countryClosed':
+        _fx.closeCountry();
+      case 'timeout':
+        _fx.timeout();
+      case 'challengeAnswered':
+        _fx.challengeWin();
+      case 'challengeFailed':
+        _fx.challengeFail();
+      case 'monkeyTrap':
+        _fx.trap();
+    }
+    final targetId = (event['targetId'] as num?)?.toInt();
+    if (targetId != null &&
+        type != 'monkeyTrap' &&
+        engine.players[targetId].isFullMonkey) {
+      Future.delayed(const Duration(milliseconds: 450), _fx.fullMonkey);
+    }
+  }
+
+  /// صوت/اهتزاز لحظات الادعاء الجديدة: تعادل، رمية عملة،
+  /// ونتيجة التصويت. نجاح الوقعة صوته بييجي مع حدث المحرك.
+  void _maybeClaimFx(RoomData room) {
+    final claim = room.trapClaim;
+    final key = claim == null ? null : '${claim.createdMs}-${claim.phase.name}';
+    if (key == _claimPhaseKey) return;
+    _claimPhaseKey = key;
+    if (claim == null) return;
+    switch (claim.phase) {
+      case TrapClaimPhase.voting:
+        break;
+      case TrapClaimPhase.result:
+        if (claim.outcome ?? false) {
+          _fx.ready();
+        } else {
+          _fx.challengeFail();
+        }
+      case TrapClaimPhase.coinFlip:
+        _fx.coinFlip();
+        // صوت النتيجة مع وقوع العملة واستقرارها، مش مع تطبيقها.
+        final settleMs =
+            claim.phaseExpiresMs -
+            trapCoinFlipMs +
+            trapCoinSpinMs -
+            DateTime.now().millisecondsSinceEpoch;
+        Future.delayed(Duration(milliseconds: settleMs.clamp(0, 10000)), () {
+          if (!mounted) return;
+          if (claim.coinOutcome ?? false) {
+            // العملة جابت قرد: ضحكة قرد صغيرة مع الاستقرار.
+            _fx.monkeyLaugh();
+          } else {
+            _fx.challengeFail();
+          }
+        });
+    }
+  }
+
+  /// صاحب الغرفة بيحرّك البوتات (واللي خرجوا واتحولوا لبوتات).
+  void _maybeBotMove(RoomData room) {
+    if (!_isHost || room.status != RoomStatus.playing) return;
+    if (room.trapClaim != null) return;
+    if (_botActingVersion == room.version) return;
+    final engine = room.engine(_bank);
+    final actorIndex = engine.phase == GamePhase.challenge
+        ? engine.challengedId!
+        : engine.current.id;
+    if (!room.players[actorIndex].playsAsBot) return;
+    _botActingVersion = room.version;
+    final version = room.version;
+    Future.delayed(Duration(milliseconds: 1000 + Random().nextInt(1200)), () {
+      if (!mounted || _room?.version != version) return;
+      final fresh = _room!;
+      final freshEngine = fresh.engine(_bank);
+      final bot = freshEngine.players[actorIndex];
+      if (freshEngine.phase == GamePhase.challenge) {
+        final answer = _brain.answerChallenge(freshEngine, bot);
+        _guard(
+          () => widget.service.move(widget.code, AnswerMove(answer), version),
+        );
+      } else {
+        switch (_brain.decide(freshEngine, bot)) {
+          case BotLetter(:final letter):
+            _guard(
+              () =>
+                  widget.service.move(widget.code, LetterMove(letter), version),
+            );
+          case BotChallenge():
+            _guard(
+              () => widget.service.move(
+                widget.code,
+                const ChallengeMove(),
+                version,
+              ),
+            );
+        }
+      }
+    });
+  }
+
+  /// أي عضو يقدر يعلن التايم أوت بعد انتهاء الوقت + هامش السماح،
+  /// فانقطاع صاحب الدور ما يعلّقش الجيم.
+  void _maybeTimeout() {
+    final room = _room;
+    if (room == null || room.status != RoomStatus.playing) return;
+    if (room.trapClaim != null) {
+      // مؤقت الدور واقف أثناء التصويت والعرض والعملة؛ بعد مهلة
+      // المرحلة الحالية أي عضو يقدّم الادعاء للخطوة اللي بعدها.
+      final claim = room.trapClaim!;
+      final deadlineMs = claim.phase == TrapClaimPhase.voting
+          ? claim.expiresMs
+          : claim.phaseExpiresMs;
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
+      if (nowMs > deadlineMs && _claimExpireTriedVersion != room.version) {
+        _claimExpireTriedVersion = room.version;
+        _guard(() => widget.service.expireVoiceTrapClaim(widget.code));
+      }
+      return;
+    }
+    if (_timeoutTriedVersion == room.version) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now < room.deadlineMs + timeoutGraceMs) return;
+    _timeoutTriedVersion = room.version;
+    _guard(
+      () => widget.service.move(widget.code, const TimeoutMove(), room.version),
+    );
+  }
+
+  Future<void> _leave() async {
+    await _voice.stop();
+    await _guard(() => widget.service.leave(widget.code));
+    if (mounted) Navigator.of(context).pop();
+  }
+
+  /// شرح عربي واضح قبل طلب إذن المايك من النظام.
+  Future<void> _promptVoice() async {
+    if (_voicePrompted || !mounted) return;
+    _voicePrompted = true;
+    final open = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('المايك مفتوح في الغرفة 🎙️'),
+        content: const Text(
+          'في الأونلاين الكلام صوتي: المايك هيبقى مفتوح طول الجيم '
+          'عشان تسمعوا بعض والقرد الكامل يستفزكم بصوته. '
+          'تقدر تكتم المايك في أي وقت، ولو رفضت هتسمع بس '
+          'واللعب هيكمل عادي.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('العب من غير صوت'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('افتح المايك'),
+          ),
+        ],
+      ),
+    );
+    if (open == true) await _voice.start();
+  }
+
+  /// القرد الكامل يدّعي إن لاعب نشط رد عليه بالمايك.
+  Future<void> _claimTrap(RoomData room, GameEngine engine) async {
+    final targets = [
+      for (var i = 0; i < room.players.length; i++)
+        if (!room.players[i].isBot &&
+            !room.players[i].left &&
+            engine.players[i].isActive)
+          room.players[i],
+    ];
+    if (targets.isEmpty) return;
+    final chosen = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('وقعته! مين رد عليك؟ 🐒'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'اختار اللي رد عليك، وباقي اللي في الغرفة هيصوّتوا: '
+              'الأغلبية تحسم، ولو تعادلت الأصوات العملة تحسمها: '
+              'قرد يعني ترجع تلعب، وموزة يعني ما ترجعش.',
+            ),
+            const SizedBox(height: 12),
+            for (final target in targets)
+              ListTile(
+                leading: const Icon(Icons.record_voice_over),
+                title: Text(target.name),
+                onTap: () => Navigator.pop(context, target.uid),
+              ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('إلغاء'),
+          ),
+        ],
+      ),
+    );
+    if (chosen != null) {
+      await _guard(
+        () => widget.service.startVoiceTrapClaim(widget.code, chosen),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<RoomData?>(
+      stream: widget.service.watchRoom(widget.code),
+      builder: (context, snapshot) {
+        final room = snapshot.data;
+        if (room != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) _onRoom(room);
+          });
+        }
+        return Stack(
+          children: [
+            Scaffold(
+              appBar: AppBar(
+                title: Text('غرفة ${widget.code}'),
+                actions: [
+                  IconButton(
+                    icon: const Icon(Icons.copy),
+                    tooltip: 'انسخ الكود',
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: widget.code));
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('الكود اتنسخ، ابعته لصحابك'),
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.exit_to_app),
+                    tooltip: 'اخرج من الغرفة',
+                    onPressed: _leave,
+                  ),
+                ],
+              ),
+              body: room == null
+                  ? const Center(child: CircularProgressIndicator())
+                  : SafeArea(
+                      child: Column(
+                        children: [
+                          if (_error != null)
+                            MaterialBanner(
+                              content: Text(_error!),
+                              actions: [
+                                TextButton(
+                                  onPressed: () =>
+                                      setState(() => _error = null),
+                                  child: const Text('تمام'),
+                                ),
+                              ],
+                            ),
+                          Expanded(
+                            child: switch (room.status) {
+                              RoomStatus.lobby => LobbyView(
+                                room: room,
+                                myUid: _uid,
+                                isHost: _isHost,
+                                onKick: (uid) => _guard(
+                                  () => widget.service.kick(widget.code, uid),
+                                ),
+                                onAddBot: (d) => _guard(
+                                  () => widget.service.addBot(widget.code, d),
+                                ),
+                                onStart: () => _guard(
+                                  () => widget.service.startGame(widget.code),
+                                ),
+                                onSetReady: (ready) => _guard(
+                                  () => widget.service.setReady(
+                                    widget.code,
+                                    ready,
+                                  ),
+                                ),
+                              ),
+                              RoomStatus.playing => _gameView(room),
+                              RoomStatus.finished => OnlineFinishedView(
+                                engine: room.engine(_bank),
+                                isHost: _isHost,
+                                onBackToLobby: () => _guard(
+                                  () => widget.service.backToLobby(widget.code),
+                                ),
+                              ),
+                            },
+                          ),
+                          if (room.trapClaim != null &&
+                              room.trapClaim!.phase != TrapClaimPhase.coinFlip)
+                            ClaimBanner(
+                              room: room,
+                              myUid: _uid,
+                              onVote: (yes) => _guard(
+                                () => widget.service.voteVoiceTrap(
+                                  widget.code,
+                                  yes,
+                                ),
+                              ),
+                            ),
+                          VoiceBar(
+                            room: room,
+                            voice: _voice.state.value,
+                            onStart: () => _voice.start(),
+                            onToggleMute: () => _voice.toggleMute(),
+                          ),
+                        ],
+                      ),
+                    ),
+            ),
+            // عملة التعادل على الشاشة كاملة والبورد مضلّم وراها.
+            if (room?.trapClaim?.phase == TrapClaimPhase.coinFlip)
+              TrapCoinOverlay(
+                key: ValueKey('coin-${room!.trapClaim!.createdMs}'),
+                resultMonkey: room.trapClaim!.coinResultMonkey ?? true,
+                yesCount: room.trapClaim!.yesCount,
+                noCount: room.trapClaim!.noCount,
+                phaseExpiresMs: room.trapClaim!.phaseExpiresMs,
+                totalMs: trapCoinFlipMs,
+              ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _gameView(RoomData room) {
+    final engine = room.engine(_bank);
+    return OnlineGameView(
+      room: room,
+      engine: engine,
+      myUid: _uid,
+      speakingUids: _voice.state.value.speakingUids,
+      answerController: _answerController,
+      onClaimTrap: () => _claimTrap(room, engine),
+      onLetter: (letter) => _guard(
+        () =>
+            widget.service.move(widget.code, LetterMove(letter), room.version),
+      ),
+      onChallenge: () => _guard(
+        () => widget.service.move(
+          widget.code,
+          const ChallengeMove(),
+          room.version,
+        ),
+      ),
+      onSubmitAnswer: (answer) => _submitAnswer(room, answer),
+    );
+  }
+
+  void _submitAnswer(RoomData room, String? answer) {
+    _answerController.clear();
+    _guard(
+      () => widget.service.move(widget.code, AnswerMove(answer), room.version),
+    );
+  }
+}
